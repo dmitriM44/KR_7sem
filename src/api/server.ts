@@ -1,0 +1,127 @@
+import express, { Express, Request, Response } from "express";
+
+import { PingResult, ping } from "../core";
+import { scriptCache } from "../core/cache";
+import { optimize } from "../core/optimizer";
+import { parse } from "../core/parser";
+import { prisma } from "../db/prisma";
+
+interface CreateScriptBody {
+  title: string;
+  code: string;
+  isActive?: boolean;
+}
+
+interface UpdateScriptBody {
+  title?: string;
+  code?: string;
+  isActive?: boolean;
+}
+
+const PORT = Number(process.env.PORT ?? 3000);
+
+export function createApp(): Express {
+  const app = express();
+  app.use(express.json());
+
+  app.get("/health", (_req: Request, res: Response) => {
+    res.json({ status: "ok" });
+  });
+
+  app.get("/api/ping", (_req: Request, res: Response) => {
+    res.json(ping() satisfies PingResult);
+  });
+
+  app.post("/api/scripts", async (req: Request, res: Response) => {
+    try {
+      const { title, code, isActive = true } = req.body as CreateScriptBody;
+      if (typeof title !== "string" || typeof code !== "string") {
+        res.status(400).json({ ok: false, error: "Поля title и code обязательны и должны быть строками" });
+        return;
+      }
+      compileCode(code);
+
+      const script = await prisma.dslScript.create({
+        data: { title, code, isActive },
+      });
+      await scriptCache.reloadScript(script.id);
+
+      res.status(201).json({ ok: true, script: toScriptJson(script) });
+    } catch (error) {
+      res.status(400).json({ ok: false, error: errorMessage(error) });
+    }
+  });
+
+  app.put("/api/scripts/:id", async (req: Request, res: Response) => {
+    try {
+      const id = Number(req.params.id);
+      const { title, code, isActive } = req.body as UpdateScriptBody;
+
+      const data: Record<string, unknown> = {};
+      if (title !== undefined) data.title = title;
+      if (isActive !== undefined) data.isActive = isActive;
+      if (code !== undefined) {
+        compileCode(code);
+        data.code = code;
+        data.version = { increment: 1 };
+      }
+
+      const script = await prisma.dslScript.update({ where: { id }, data });
+      await scriptCache.reloadScript(id);
+
+      res.json({ ok: true, script: toScriptJson(script) });
+    } catch (error) {
+      res.status(404).json({ ok: false, error: errorMessage(error) });
+    }
+  });
+
+  app.post("/api/scripts/:id/execute", async (req: Request, res: Response) => {
+    try {
+      const id = Number(req.params.id);
+      const context: Record<string, any> = req.body?.context ?? {};
+
+      const start = process.hrtime.bigint();
+      const result = await scriptCache.evaluate(id, context);
+      const executionTimeMs = Number(process.hrtime.bigint() - start) / 1_000_000;
+
+      await prisma.executionLog.create({
+        data: { scriptId: id, inputData: context, result, executionTimeMs: Math.round(executionTimeMs) },
+      });
+
+      res.json({ ok: true, result, executionTimeMs: Math.round(executionTimeMs * 1000) / 1000 });
+    } catch (error) {
+      res.status(400).json({ ok: false, error: errorMessage(error) });
+    }
+  });
+
+  app.post("/api/scripts/:id/reload", async (req: Request, res: Response) => {
+    try {
+      const compiled = await scriptCache.reloadScript(req.params.id);
+      res.json({ ok: true, id: compiled.id, version: compiled.version });
+    } catch (error) {
+      res.status(404).json({ ok: false, error: errorMessage(error) });
+    }
+  });
+
+  return app;
+}
+
+function compileCode(code: string): void {
+  optimize(parse(code));
+}
+
+function toScriptJson(script: { id: number; title: string; code: string; version: number; isActive: boolean }): Record<string, unknown> {
+  return {
+    id: script.id,
+    title: script.title,
+    code: script.code,
+    version: script.version,
+    isActive: script.isActive,
+  };
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export { PORT };
