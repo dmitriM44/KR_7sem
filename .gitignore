@@ -1,0 +1,36 @@
+# Зависимости
+node_modules/
+
+# Переменные окружения
+.env
+.env.*
+!.env.example
+
+# Сборочные артефакты
+dist/
+build/
+
+# Логи
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Временные файлы
+tmp/
+temp/
+*.tmp
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+*.suo
+*.user
+
+# Тесты и покрытие
+coverage/
