@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DSL Platform — Журнал исполнения</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; background: #f5f6f8; color: #1f2430; }
+    nav { background: #1f2937; color: #fff; padding: 12px 24px; display: flex; gap: 20px; }
+    nav a { color: #e5e7eb; text-decoration: none; font-weight: 600; }
+    nav a:hover { color: #fff; }
+    .container { max-width: 1080px; margin: 0 auto; padding: 24px; }
+    h1 { font-size: 22px; margin: 12px 0 20px; }
+    table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #e2e5ea; border-radius: 8px; overflow: hidden; }
+    th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid #eef0f3; vertical-align: top; }
+    th { background: #fafbfc; font-size: 13px; color: #6b7280; }
+    code { background: #f3f4f6; padding: 2px 6px; border-radius: 4px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+    .msg { margin-top: 12px; color: #dc2626; }
+  </style>
+</head>
+<body>
+  <nav>
+    <a href="/">Дашборд</a>
+    <a href="/scripts">Реестр правил</a>
+    <a href="/editor">Редактор DSL</a>
+    <a href="/logs">Журнал</a>
+  </nav>
+  <div class="container">
+    <h1>Журнал исполнения правил (Audit Logs)</h1>
+    <table>
+      <thead>
+        <tr><th>ID</th><th>Правило</th><th>Input data</th><th>Результат</th><th>Время, мс</th></tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="msg" id="msg"></div>
+  </div>
+  <script>
+    async function get(url) {
+      const res = await fetch(url);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "HTTP " + res.status);
+      return data;
+    }
+    function esc(v) {
+      return JSON.stringify(v).replace(/</g, "&lt;");
+    }
+    async function main() {
+      try {
+        const logs = (await get("/api/logs")).logs;
+        const rows = document.getElementById("rows");
+        rows.innerHTML = "";
+        for (const l of logs) {
+          const tr = document.createElement("tr");
+          tr.innerHTML =
+            "<td>" + l.id + "</td>" +
+            "<td>" + (l.script ? "#" + l.script.id + " " + l.script.title + " (v" + l.script.version + ")" : l.scriptId) + "</td>" +
+            "<td><code>" + esc(l.inputData) + "</code></td>" +
+            "<td><code>" + esc(l.result) + "</code></td>" +
+            "<td>" + l.executionTimeMs + "</td>";
+          rows.appendChild(tr);
+        }
+      } catch (e) {
+        document.getElementById("msg").textContent = "Ошибка загрузки: " + e.message;
+      }
+    }
+    main();
+  </script>
+</body>
+</html>

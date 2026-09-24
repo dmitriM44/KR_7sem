@@ -37,6 +37,13 @@ async function loadScripts() {
       select.appendChild(opt);
     }
     select.selectedIndex = scripts.length - 1;
+    const requested = new URLSearchParams(location.search).get("script");
+    if (requested) {
+      const idx = scripts.findIndex((x) => x.id === Number(requested));
+      if (idx >= 0) {
+        select.selectedIndex = idx;
+      }
+    }
     onSelect();
   } catch (e) {
     setMsg(saveMsg, "Ошибка загрузки списка правил: " + e.message, false);
