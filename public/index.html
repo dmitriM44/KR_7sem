@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DSL Platform — редактор правил</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; background: #f5f6f8; color: #1f2430; }
+    .container { max-width: 860px; margin: 0 auto; padding: 24px; }
+    h1 { font-size: 20px; margin: 0 0 8px; }
+    label { display: block; font-size: 13px; font-weight: 600; margin: 14px 0 6px; }
+    select, textarea, button { font: inherit; width: 100%; box-sizing: border-box; }
+    select { padding: 8px; border: 1px solid #ccd0d8; border-radius: 6px; background: #fff; }
+    textarea { padding: 10px; border: 1px solid #ccd0d8; border-radius: 6px; font-family: ui-monospace, Consolas, monospace; font-size: 14px; min-height: 140px; resize: vertical; }
+    #context { min-height: 60px; }
+    .row { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
+    button { flex: 0 0 auto; padding: 9px 18px; border: 0; border-radius: 6px; cursor: pointer; font-weight: 600; }
+    #saveBtn { background: #2563eb; color: #fff; }
+    #runBtn { background: #16a34a; color: #fff; }
+    .msg { margin-top: 8px; font-size: 13px; min-height: 18px; }
+    .msg.ok { color: #16a34a; }
+    .msg.err { color: #dc2626; }
+    .result { background: #fff; border: 1px solid #ccd0d8; border-radius: 6px; padding: 12px; font-family: ui-monospace, Consolas, monospace; overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Редактор правил DSL</h1>
+
+    <label for="scriptId">Правило</label>
+    <select id="scriptId"></select>
+
+    <label for="code">Код DSL</label>
+    <textarea id="code" spellcheck="false" placeholder="order_total > 5000"></textarea>
+
+    <div class="row">
+      <button id="saveBtn">Сохранить и обновить (Hot Reload)</button>
+      <div id="saveMsg" class="msg"></div>
+    </div>
+
+    <label for="context">JSON-контекст</label>
+    <textarea id="context" spellcheck="false" rows="3">{"order_total": 6000}</textarea>
+
+    <div class="row">
+      <button id="runBtn">Выполнить</button>
+      <div id="runMsg" class="msg"></div>
+    </div>
+
+    <label>Результат</label>
+    <pre class="result" id="result">—</pre>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

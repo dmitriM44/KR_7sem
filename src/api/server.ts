@@ -1,4 +1,5 @@
 import express, { Express, Request, Response } from "express";
+import path from "node:path";
 
 import { PingResult, ping } from "../core";
 import { scriptCache } from "../core/cache";
@@ -30,6 +31,15 @@ export function createApp(): Express {
 
   app.get("/api/ping", (_req: Request, res: Response) => {
     res.json(ping() satisfies PingResult);
+  });
+
+  app.get("/api/scripts", async (_req: Request, res: Response) => {
+    try {
+      const scripts = await prisma.dslScript.findMany({ orderBy: { id: "asc" } });
+      res.json({ ok: true, scripts: scripts.map(toScriptJson) });
+    } catch (error) {
+      res.status(500).json({ ok: false, error: errorMessage(error) });
+    }
   });
 
   app.post("/api/scripts", async (req: Request, res: Response) => {
@@ -102,6 +112,8 @@ export function createApp(): Express {
       res.status(404).json({ ok: false, error: errorMessage(error) });
     }
   });
+
+  app.use(express.static(path.resolve(__dirname, "../../public")));
 
   return app;
 }
