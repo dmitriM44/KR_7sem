@@ -33,6 +33,19 @@ export function createApp(): Express {
     res.json(ping() satisfies PingResult);
   });
 
+  app.get("/api/logs", async (_req: Request, res: Response) => {
+    try {
+      const logs = await prisma.executionLog.findMany({
+        orderBy: { id: "desc" },
+        take: 100,
+        include: { script: { select: { id: true, title: true, version: true } } },
+      });
+      res.json({ ok: true, logs });
+    } catch (error) {
+      res.status(500).json({ ok: false, error: errorMessage(error) });
+    }
+  });
+
   app.get("/api/scripts", async (_req: Request, res: Response) => {
     try {
       const scripts = await prisma.dslScript.findMany({ orderBy: { id: "asc" } });
@@ -113,7 +126,22 @@ export function createApp(): Express {
     }
   });
 
-  app.use(express.static(path.resolve(__dirname, "../../public")));
+  const publicDir = path.resolve(__dirname, "../../public");
+
+  app.get("/", (_req: Request, res: Response) => {
+    res.sendFile(path.join(publicDir, "index.html"));
+  });
+  app.get("/scripts", (_req: Request, res: Response) => {
+    res.sendFile(path.join(publicDir, "scripts.html"));
+  });
+  app.get("/editor", (_req: Request, res: Response) => {
+    res.sendFile(path.join(publicDir, "editor.html"));
+  });
+  app.get("/logs", (_req: Request, res: Response) => {
+    res.sendFile(path.join(publicDir, "logs.html"));
+  });
+
+  app.use(express.static(publicDir));
 
   return app;
 }
