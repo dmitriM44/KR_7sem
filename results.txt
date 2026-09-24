@@ -1,0 +1,105 @@
+========================================================
+DSL-ПЛАТФОРМА — СВОДКА ВЫПОЛНЕННОЙ РАБОТЫ ДЛЯ РЕВЬЮ
+========================================================
+
+1. ОБЩЕЕ
+--------------------------------------------------------
+Веб-платформа правил на DSL с полным циклом обработки:
+текст правила -> AST -> оптимизация -> кэш с hot reload ->
+исполнение с логированием времени. Есть REST API и браузерный
+редактор.
+
+Стек: Node.js 24 / TypeScript 5 (strict, noUnused*), Express 4,
+Prisma 6 + PostgreSQL 18, unit-тесты на node:test.
+
+2. АРХИТЕКТУРА И ПОТОК ДАННЫХ
+--------------------------------------------------------
+ DSL-текст -> Lexer -> Parser -> AST -> Optimizer (constant folding)
+ -> ScriptCache (Map<id, CompiledScript>) -> Evaluator -> результат
+
+ БД (PostgreSQL): dsl_scripts, execution_logs.
+ При старте сервер грузит активные скрипты в кэш.
+
+ ---- Слои/модули ----
+ * src/core/ast.ts       - модель AST (Literal, Identifier, BinaryExpression)
+ * src/core/lexer.ts     - токенизация (числа, строки, операторы, скобки)
+ * src/core/parser.ts    - рекурсивный парсер, приоритет операндов
+ * src/core/evaluator.ts - рекурсивный интерпретатор по контексту
+ * src/core/optimizer.ts - constant folding
+ * src/core/cache.ts     - hot reload правил (атомарная замена в Map)
+ * src/api/server.ts     - Express-сервер (createApp) и эндпоинты
+ * src/db/*              - PrismaClient, сид-скрипт
+ * public/               - веб-редактор на чистом HTML/JS
+
+3. КЛЮЧЕВЫЕ ФИЧИ
+--------------------------------------------------------
+* Горячая перезагрузка: PUT /api/scripts/:id -> инкремент версии ->
+  reloadScript пересобирает AST из БД и атомарно обновляет Map.
+  Старая версия сохраняется до полной компиляции новой.
+* Оптимизация: свертка констант (2 * 5 -> Literal 10), деление на
+  ноль не сворачивается, семантика сохраняется.
+* Логирование исполнения: execution_logs (input_data, result,
+  execution_time_ms).
+
+4. ЭНДПОИНТЫ
+--------------------------------------------------------
+ GET  /api/scripts                    - список правил
+ POST /api/scripts                    - создание правила (+ в кэш)
+ PUT  /api/scripts/:id                - обновление + reloadScript
+ POST /api/scripts/:id/execute        - исполнение по JSON-контексту,
+                                        время в мс пишется в execution_logs
+ POST /api/scripts/:id/reload         - принудительная горячая перезагрузка
+ GET  /api/ping, GET /health
+ Статика: / -> public/index.html (веб-редактор)
+
+5. ПРОВЕДЕННЫЕ ПРОВЕРКИ (на живом сервере)
+--------------------------------------------------------
+* evaluate(parse("order_total > 5000"), {order_total:6000}) -> true;
+  неизвестная переменная -> ошибка.
+* Оптимизатор: x > (2*5) : 5 узлов -> 3 узла, 2*5 -> 10,
+  семантика сохранена.
+* Миграция: в psql созданы dsl_scripts и execution_logs; сид читается.
+* Hot reload без перезапуска: PID неизменен (20152); было
+  order_total > 5000 -> true; после PUT order_total > 100000 + reload
+  тот же контекст -> false.
+* POST /execute: result корректный, executionTimeMs ~0.1-0.15 мс,
+  строки записываются в execution_logs.
+* Браузерный сценарий (http://localhost:3000): изменение правила в
+  редакторе -> "Выполнить" сразу даёт новую логику.
+* npm run typecheck и npm test (18 тестов) - зелёные.
+
+6. GIT
+--------------------------------------------------------
+14 атомарных коммитов, рабочее дерево чистое, ветка main.
+.gitignore исключает node_modules/, .env, dist/, логи, временные файлы.
+
+7. КАК ЗАПУСТИТЬ
+--------------------------------------------------------
+ npm install
+ npm run db:migrate    # применить миграцию
+ npm run db:seed       # наполнить тестовыми данными
+ npm run dev           # запуск: http://localhost:3000
+ npm test              # unit-тесты
+ npm run typecheck     # проверка типов
+
+8. ФАЙЛЫ, КОТОРЫЕ СТОИТ ПРИКРЕПИТЬ К СВОДКЕ
+--------------------------------------------------------
+ Обязательно (ядро для ревью):
+  - src/core/ast.ts
+  - src/core/lexer.ts, src/core/parser.ts
+  - src/core/evaluator.ts
+  - src/core/optimizer.ts
+  - src/core/cache.ts
+  - src/api/server.ts
+  - prisma/schema.prisma + prisma/migrations/*/migration.sql
+  - src/db/seed.ts
+  - package.json, tsconfig.json
+
+ Рекомендуется:
+  - src/core/evaluator.test.ts, parser.test.ts, optimizer.test.ts
+  - public/index.html, public/app.js
+  - src/index.ts, src/db/prisma.ts, .gitignore, .env.example
+
+ НЕ прикреплять:
+  - .env (содержит пароль к БД)
+  - node_modules/, dist/
