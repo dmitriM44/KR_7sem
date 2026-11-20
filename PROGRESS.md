@@ -1,0 +1,13 @@
+﻿# PROGRESS
+
+## Session 1 (in progress)
+- [x] Baseline: 18 tests, typecheck green, main clean (a17d676)
+- [ ] 1. Declarative grammar JSON + table-driven parser + 3 tests
+- [ ] 2. grammar_versions table, load active grammar, PUT /api/grammar, rollback on incompatibility
+- [ ] 3. Optimization passes: logical simplification, CSE/dead-code + tests, nodesBefore/nodesAfter in execute
+- [ ] 4. Bench script + docs/benchmarks.md
+- [ ] 5. Docs (architecture.md, grammar.md, README, results.txt update)
+
+## Notes
+- Keep old parser.ts as reference for comparative tests.
+- Hot grammar replacement must not touch already compiled cache.

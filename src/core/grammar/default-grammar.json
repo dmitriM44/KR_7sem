@@ -1,0 +1,23 @@
+﻿{
+  "name": "default-dsl",
+  "literals": {
+    "number": true,
+    "string": true,
+    "booleanKeywords": ["true", "false", "null"]
+  },
+  "identifier": {
+    "pattern": "[a-zA-Z_][a-zA-Z0-9_]*"
+  },
+  "grouping": {
+    "left": "(",
+    "right": ")"
+  },
+  "precedence": [
+    { "operators": ["||"] },
+    { "operators": ["&&"] },
+    { "operators": ["==", "!=", "===", "!=="] },
+    { "operators": [">", "<", ">=", "<="] },
+    { "operators": ["+", "-"] },
+    { "operators": ["*", "/", "%"] }
+  ]
+}

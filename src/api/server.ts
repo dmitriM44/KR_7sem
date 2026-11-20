@@ -4,7 +4,7 @@ import path from "node:path";
 import { PingResult, ping } from "../core";
 import { scriptCache } from "../core/cache";
 import { optimize } from "../core/optimizer";
-import { parse } from "../core/parser";
+import { parse } from "../core/grammar";
 import { prisma } from "../db/prisma";
 
 interface CreateScriptBody {

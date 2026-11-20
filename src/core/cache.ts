@@ -1,9 +1,9 @@
-import { PrismaClient } from "@prisma/client";
+﻿import { PrismaClient } from "@prisma/client";
 
 import { ASTNode } from "./ast";
 import { evaluate } from "./evaluator";
-import { parse } from "./parser";
 import { optimize } from "./optimizer";
+import { parse } from "./grammar";
 import { prisma } from "../db/prisma";
 
 export interface CompiledScript {
@@ -30,7 +30,7 @@ export class ScriptCache {
         loaded++;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        console.warn(`Скрипт ${script.id} пропущен: ${message}`);
+        console.warn(`Script ${script.id} skipped: ${message}`);
       }
     }
     return loaded;
@@ -40,7 +40,7 @@ export class ScriptCache {
     const id = Number(scriptId);
     const script = await this.db.dslScript.findUnique({ where: { id } });
     if (!script) {
-      throw new Error(`Скрипт ${id} не найден в базе данных`);
+      throw new Error(`Script ${id} not found in database`);
     }
     return this.compile(script.id, script.version, script.code);
   }
@@ -48,7 +48,7 @@ export class ScriptCache {
   async evaluate(scriptId: string | number, context: Record<string, any>): Promise<any> {
     const compiled = this.get(scriptId);
     if (!compiled) {
-      throw new Error(`Правило ${scriptId} не загружено в кэш`);
+      throw new Error(`Rule ${scriptId} is not loaded in cache`);
     }
     return evaluate(compiled.ast, context);
   }
