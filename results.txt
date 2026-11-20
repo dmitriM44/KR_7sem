@@ -1,105 +1,88 @@
-========================================================
-DSL-ПЛАТФОРМА — СВОДКА ВЫПОЛНЕННОЙ РАБОТЫ ДЛЯ РЕВЬЮ
+﻿========================================================
+DSL-ПЛАТФОРМА — СВОДКА РЕЗУЛЬТАТОВ (обновлено)
 ========================================================
 
 1. ОБЩЕЕ
 --------------------------------------------------------
-Веб-платформа правил на DSL с полным циклом обработки:
-текст правила -> AST -> оптимизация -> кэш с hot reload ->
-исполнение с логированием времени. Есть REST API и браузерный
-редактор.
+Тема: «Разработка платформы для построения и исполнения DSL
+с поддержкой горячей замены и оптимизации запросов».
 
-Стек: Node.js 24 / TypeScript 5 (strict, noUnused*), Express 4,
-Prisma 6 + PostgreSQL 18, unit-тесты на node:test.
+Стек: Node.js 24, TypeScript 5 (strict, noUnused*), Express 4,
+Prisma 6 + PostgreSQL 18, тесты node:test. 32 теста, typecheck зелёный.
 
-2. АРХИТЕКТУРА И ПОТОК ДАННЫХ
+2. ЯДРО DSL
 --------------------------------------------------------
- DSL-текст -> Lexer -> Parser -> AST -> Optimizer (constant folding)
- -> ScriptCache (Map<id, CompiledScript>) -> Evaluator -> результат
+- AST: Literal, Identifier, BinaryExpression (src/core/ast.ts).
+- Декларативная грамматика (JSON): tokens/операторы/приоритеты/типы узлов
+  (src/core/grammar/default-grammar.json, definition.ts).
+- Table-driven парсер, строится из описания в runtime без тяжёлых зависимостей
+  (src/core/grammar/tableParser.ts, index.ts). Эталонный парсер сохранён:
+  src/core/parser.ts.
+- Интерпретатор: src/core/evaluator.ts (JS short-circuit семантика &&/||).
 
- БД (PostgreSQL): dsl_scripts, execution_logs.
- При старте сервер грузит активные скрипты в кэш.
-
- ---- Слои/модули ----
- * src/core/ast.ts       - модель AST (Literal, Identifier, BinaryExpression)
- * src/core/lexer.ts     - токенизация (числа, строки, операторы, скобки)
- * src/core/parser.ts    - рекурсивный парсер, приоритет операндов
- * src/core/evaluator.ts - рекурсивный интерпретатор по контексту
- * src/core/optimizer.ts - constant folding
- * src/core/cache.ts     - hot reload правил (атомарная замена в Map)
- * src/api/server.ts     - Express-сервер (createApp) и эндпоинты
- * src/db/*              - PrismaClient, сид-скрипт
- * public/               - веб-редактор на чистом HTML/JS
-
-3. КЛЮЧЕВЫЕ ФИЧИ
+3. ОПТИМИЗАЦИЯ (пайплайн, до фиксированной точки)
 --------------------------------------------------------
-* Горячая перезагрузка: PUT /api/scripts/:id -> инкремент версии ->
-  reloadScript пересобирает AST из БД и атомарно обновляет Map.
-  Старая версия сохраняется до полной компиляции новой.
-* Оптимизация: свертка констант (2 * 5 -> Literal 10), деление на
-  ноль не сворачивается, семантика сохраняется.
-* Логирование исполнения: execution_logs (input_data, result,
-  execution_time_ms).
+- Constant folding (src/core/optimizer.ts).
+- Логическое упрощение (src/core/passes/logicalSimplify.ts):
+  true&&y→y, false&&y→false, false||y→y, true||y→true,
+  x>5 && x>3 → x>5, идемпотентность.
+- CSE/устранение идентичных поддеревьев (src/core/passes/cse.ts):
+  a&&a→a, x==x→true, (x+1)-(x+1)→0 и др.
+- POST /api/scripts/:id/execute возвращает nodesBefore/nodesAfter.
 
-4. ЭНДПОИНТЫ
+4. ГОРЯЧАЯ ЗАМЕНА
 --------------------------------------------------------
- GET  /api/scripts                    - список правил
- POST /api/scripts                    - создание правила (+ в кэш)
- PUT  /api/scripts/:id                - обновление + reloadScript
- POST /api/scripts/:id/execute        - исполнение по JSON-контексту,
-                                        время в мс пишется в execution_logs
- POST /api/scripts/:id/reload         - принудительная горячая перезагрузка
- GET  /api/ping, GET /health
- Статика: / -> public/index.html (веб-редактор)
+- Правил: ScriptCache (Map) + reloadScript, атомарная замена AST без рестарта.
+- Языка: таблица grammar_versions (id, definition JSON, version, is_active,
+  created_at). При старте загружается активная грамматика.
+  PUT /api/grammar — валидация, проверка совместимости со всеми активными
+  правилами; при несовместимости — откат на предыдущую версию с записью в лог;
+  при успехе — пересоздание парсера, кэш скомпилированных правил не трогается.
+- Проверено: сервер (PID неизменен) → PUT новой грамматики (смена приоритета)
+  → новое правило парсится по ней (1+2*3 → 9), старое кэшированное правило
+  исполняется корректно.
 
-5. ПРОВЕДЕННЫЕ ПРОВЕРКИ (на живом сервере)
+5. БД И API
 --------------------------------------------------------
-* evaluate(parse("order_total > 5000"), {order_total:6000}) -> true;
-  неизвестная переменная -> ошибка.
-* Оптимизатор: x > (2*5) : 5 узлов -> 3 узла, 2*5 -> 10,
-  семантика сохранена.
-* Миграция: в psql созданы dsl_scripts и execution_logs; сид читается.
-* Hot reload без перезапуска: PID неизменен (20152); было
-  order_total > 5000 -> true; после PUT order_total > 100000 + reload
-  тот же контекст -> false.
-* POST /execute: result корректный, executionTimeMs ~0.1-0.15 мс,
-  строки записываются в execution_logs.
-* Браузерный сценарий (http://localhost:3000): изменение правила в
-  редакторе -> "Выполнить" сразу даёт новую логику.
-* npm run typecheck и npm test (18 тестов) - зелёные.
+Таблицы: dsl_scripts, execution_logs, grammar_versions.
+Эндпоинты: GET/POST/PUT /api/scripts, POST /api/scripts/:id/execute
+(логирование времени), POST /api/scripts/:id/reload, GET /api/logs,
+PUT /api/grammar, GET /health, GET /api/ping.
+UI: / (дашборд), /scripts (реестр), /editor (редактор + hot reload), /logs.
 
-6. GIT
+6. БЕНЧМАРК
 --------------------------------------------------------
-14 атомарных коммитов, рабочее дерево чистое, ветка main.
-.gitignore исключает node_modules/, .env, dist/, логи, временные файлы.
+scripts/bench.ts: 10 000 исполнений, синтетический контекст.
+Правило: a > 5 && a > 3 && (b + (2 * 25) > c || b + 50 > c)
+  Узлы: 21 → 9
+  p50: ~0.00030 мс → ~0.00010 мс
+  p95: ~0.00040 мс → ~0.00020 мс
+  Ускорение p95: ~50%, результат идентичен.
+Критерий (p95 < 1 мс, ускорение ≥ 20%) достигнут; оговорка: абсолютные
+времена на уровне шума таймера для малого AST (подробно в docs/benchmarks.md).
 
-7. КАК ЗАПУСТИТЬ
+7. ТЕСТЫ И КАЧЕСТВО
 --------------------------------------------------------
- npm install
- npm run db:migrate    # применить миграцию
- npm run db:seed       # наполнить тестовыми данными
- npm run dev           # запуск: http://localhost:3000
- npm test              # unit-тесты
- npm run typecheck     # проверка типов
+- 32 теста (node:test): evaluator, parser, optimizer (folding), grammar
+  (новая/эталон/валидация), logical simplify, CSE — все проходят.
+- npm run typecheck — без ошибок.
+- 20+ атомарных коммитов, .env/node_modules/dist игнорируются.
 
-8. ФАЙЛЫ, КОТОРЫЕ СТОИТ ПРИКРЕПИТЬ К СВОДКЕ
+8. ДОКУМЕНТАЦИЯ
 --------------------------------------------------------
- Обязательно (ядро для ревью):
-  - src/core/ast.ts
-  - src/core/lexer.ts, src/core/parser.ts
-  - src/core/evaluator.ts
-  - src/core/optimizer.ts
-  - src/core/cache.ts
-  - src/api/server.ts
-  - prisma/schema.prisma + prisma/migrations/*/migration.sql
-  - src/db/seed.ts
+README.md, docs/architecture.md (Mermaid), docs/grammar.md,
+docs/benchmarks.md, PROGRESS.md, results.txt.
+
+9. ФАЙЛЫ ДЛЯ ПРИКРЕПЛЕНИЯ К РЕВЬЮ
+--------------------------------------------------------
+Обязательно:
+  - src/core/ast.ts, astUtils.ts
+  - src/core/grammar/{definition.ts,tableParser.ts,index.ts,default-grammar.json}
+  - src/core/parser.ts (эталон), lexer.ts, evaluator.ts
+  - src/core/optimizer.ts, src/core/passes/{logicalSimplify.ts,cse.ts}
+  - src/core/cache.ts, src/api/server.ts, src/index.ts
+  - prisma/schema.prisma, prisma/migrations/*/migration.sql
+  - src/db/seed.ts, scripts/bench.ts
   - package.json, tsconfig.json
-
- Рекомендуется:
-  - src/core/evaluator.test.ts, parser.test.ts, optimizer.test.ts
-  - public/index.html, public/app.js
-  - src/index.ts, src/db/prisma.ts, .gitignore, .env.example
-
- НЕ прикреплять:
-  - .env (содержит пароль к БД)
-  - node_modules/, dist/
+Рекомендуется: src/core/*.test.ts, docs/*.md, README.md, public/*, .env.example
+Не прикреплять: .env, node_modules/, dist/
