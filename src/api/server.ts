@@ -104,14 +104,20 @@ export function createApp(): Express {
       const context: Record<string, any> = req.body?.context ?? {};
 
       const start = process.hrtime.bigint();
-      const result = await scriptCache.evaluate(id, context);
+      const execution = await scriptCache.evaluate(id, context);
       const executionTimeMs = Number(process.hrtime.bigint() - start) / 1_000_000;
 
       await prisma.executionLog.create({
-        data: { scriptId: id, inputData: context, result, executionTimeMs: Math.round(executionTimeMs) },
+        data: { scriptId: id, inputData: context, result: execution.result, executionTimeMs: Math.round(executionTimeMs) },
       });
 
-      res.json({ ok: true, result, executionTimeMs: Math.round(executionTimeMs * 1000) / 1000 });
+      res.json({
+        ok: true,
+        result: execution.result,
+        executionTimeMs: Math.round(executionTimeMs * 1000) / 1000,
+        nodesBefore: execution.nodesBefore,
+        nodesAfter: execution.nodesAfter,
+      });
     } catch (error) {
       res.status(400).json({ ok: false, error: errorMessage(error) });
     }

@@ -52,8 +52,8 @@ function evaluateBinary(node: BinaryExpression, context: Record<string, any>): a
     case "!==":
       return left !== right;
     case "&&":
-      return Boolean(left) && Boolean(right);
+      return left && right;
     case "||":
-      return Boolean(left) || Boolean(right);
+      return left || right;
   }
 }

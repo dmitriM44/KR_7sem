@@ -4,7 +4,7 @@
 - [x] Baseline: 18 tests, typecheck green, main clean (a17d676)
 - [x] 1. Declarative grammar JSON + table-driven parser + 4 tests (c994a72)
 - [x] 2. grammar_versions, startup load, PUT /api/grammar with compat check+rollback (verified: PID unchanged)
-- [ ] 3. Optimization passes: logical simplification, CSE/dead-code + tests, nodesBefore/nodesAfter in execute
+- [x] 3. Optimization: logical simplification + CSE passes, pipeline, nodesBefore/nodesAfter в execute (10 tests)
 - [ ] 4. Bench script + docs/benchmarks.md
 - [ ] 5. Docs (architecture.md, grammar.md, README, results.txt update)
 
