@@ -5,7 +5,7 @@
 - [x] 1. Declarative grammar JSON + table-driven parser + 4 tests (c994a72)
 - [x] 2. grammar_versions, startup load, PUT /api/grammar with compat check+rollback (verified: PID unchanged)
 - [x] 3. Optimization: logical simplification + CSE passes, pipeline, nodesBefore/nodesAfter в execute (10 tests)
-- [ ] 4. Bench script + docs/benchmarks.md
+- [x] 4. scripts/bench.ts + docs/benchmarks.md (21->9 узлов, p95 ~0.0004->0.0002ms, ~50%)
 - [ ] 5. Docs (architecture.md, grammar.md, README, results.txt update)
 
 ## Notes

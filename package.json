@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --require ts-node/register --test src/**/*.test.ts",
     "db:migrate": "prisma migrate dev",
-    "db:seed": "prisma db seed"
+    "db:seed": "prisma db seed",
+    "bench": "ts-node scripts/bench.ts"
   },
   "prisma": {
     "seed": "ts-node src/db/seed.ts"
