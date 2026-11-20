@@ -1,12 +1,23 @@
-import "dotenv/config";
+﻿import "dotenv/config";
 
 import { PrismaClient } from "@prisma/client";
+
+import defaultGrammar from "../core/grammar/default-grammar.json";
 
 const prisma = new PrismaClient();
 
 async function main(): Promise<void> {
   await prisma.executionLog.deleteMany();
   await prisma.dslScript.deleteMany();
+  await prisma.grammarVersion.deleteMany();
+
+  await prisma.grammarVersion.create({
+    data: {
+      definition: defaultGrammar as object,
+      version: 1,
+      isActive: true,
+    },
+  });
 
   const orderThreshold = await prisma.dslScript.create({
     data: {
@@ -57,8 +68,9 @@ async function main(): Promise<void> {
     include: { executionLogs: true },
     orderBy: { id: "asc" },
   });
+  const grammar = await prisma.grammarVersion.findMany({ orderBy: { id: "asc" } });
 
-  console.log(JSON.stringify(scripts, null, 2));
+  console.log(JSON.stringify({ grammar, scripts }, null, 2));
 }
 
 main()

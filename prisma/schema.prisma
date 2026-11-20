@@ -8,12 +8,12 @@ datasource db {
 }
 
 model DslScript {
-  id            Int           @id @default(autoincrement())
+  id            Int            @id @default(autoincrement())
   title         String
   code          String
-  version       Int           @default(1)
-  isActive      Boolean       @default(true) @map("is_active")
-  createdAt     DateTime      @default(now()) @map("created_at")
+  version       Int            @default(1)
+  isActive      Boolean        @default(true) @map("is_active")
+  createdAt     DateTime       @default(now()) @map("created_at")
   executionLogs ExecutionLog[]
 
   @@map("dsl_scripts")
@@ -29,4 +29,14 @@ model ExecutionLog {
 
   @@index([scriptId])
   @@map("execution_logs")
+}
+
+model GrammarVersion {
+  id         Int      @id @default(autoincrement())
+  definition Json
+  version    Int      @default(1)
+  isActive   Boolean  @default(false) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@map("grammar_versions")
 }

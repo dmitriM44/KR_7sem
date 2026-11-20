@@ -4,7 +4,7 @@ import path from "node:path";
 import { PingResult, ping } from "../core";
 import { scriptCache } from "../core/cache";
 import { optimize } from "../core/optimizer";
-import { parse } from "../core/grammar";
+import { createParserFromDefinition, parse, setCurrentGrammar } from "../core/grammar";
 import { prisma } from "../db/prisma";
 
 interface CreateScriptBody {
@@ -123,6 +123,65 @@ export function createApp(): Express {
       res.json({ ok: true, id: compiled.id, version: compiled.version });
     } catch (error) {
       res.status(404).json({ ok: false, error: errorMessage(error) });
+    }
+  });
+
+  app.put("/api/grammar", async (req: Request, res: Response) => {
+    const previous = await prisma.grammarVersion.findFirst({
+      where: { isActive: true },
+      orderBy: { version: "desc" },
+    });
+    try {
+      const definition = req.body?.definition;
+      if (!definition) {
+        res.status(400).json({ ok: false, error: "Field 'definition' is required" });
+        return;
+      }
+
+      // Validate definition and build a parser (dry run) before touching state.
+      const newParser = createParserFromDefinition(definition);
+
+      // Compatibility check: all active rules must remain parseable.
+      // Cache of already compiled rules is intentionally NOT modified.
+      const activeScripts = await prisma.dslScript.findMany({ where: { isActive: true } });
+      const incompatible: Array<{ id: number; title: string; error: string }> = [];
+      for (const script of activeScripts) {
+        try {
+          newParser(script.code);
+        } catch (e) {
+          incompatible.push({ id: script.id, title: script.title, error: errorMessage(e) });
+        }
+      }
+
+      if (incompatible.length > 0) {
+        const msg = `Grammar incompatible with ${incompatible.length} active rule(s); rolled back to previous version`;
+        console.error("[grammar] rollback:", msg, JSON.stringify(incompatible));
+        res.status(409).json({
+          ok: false,
+          error: msg,
+          rolledBackTo: previous?.version ?? null,
+          incompatible,
+        });
+        return;
+      }
+
+      const nextVersion = (previous?.version ?? 0) + 1;
+      const created = await prisma.$transaction(async (tx) => {
+        await tx.grammarVersion.updateMany({ where: { isActive: true }, data: { isActive: false } });
+        return tx.grammarVersion.create({
+          data: { definition, version: nextVersion, isActive: true },
+        });
+      });
+
+      setCurrentGrammar(definition);
+      res.json({ ok: true, grammar: { id: created.id, version: created.version } });
+    } catch (error) {
+      console.error("[grammar] failed to apply:", errorMessage(error));
+      res.status(400).json({
+        ok: false,
+        error: errorMessage(error),
+        rolledBackTo: previous?.version ?? null,
+      });
     }
   });
 
