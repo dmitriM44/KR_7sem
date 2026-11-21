@@ -25,7 +25,7 @@ const PORT = Number(process.env.PORT ?? 3000);
 
 export function createApp(): Express {
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: "64kb" }));
 
   app.get("/health", (_req: Request, res: Response) => {
     res.json({ status: "ok" });
@@ -62,6 +62,10 @@ export function createApp(): Express {
       const { title, code, isActive = true } = req.body as CreateScriptBody;
       if (typeof title !== "string" || typeof code !== "string") {
         res.status(400).json({ ok: false, error: "Поля title и code обязательны и должны быть строками" });
+        return;
+      }
+      if (code.length > 10_000) {
+        res.status(400).json({ ok: false, error: "Код правила слишком большой (макс. 10000 символов)" });
         return;
       }
       compileCode(code);
@@ -103,7 +107,12 @@ export function createApp(): Express {
   app.post("/api/scripts/:id/execute", async (req: Request, res: Response) => {
     try {
       const id = Number(req.params.id);
-      const context: Record<string, any> = req.body?.context ?? {};
+      const rawContext = req.body?.context ?? {};
+      if (typeof rawContext !== "object" || rawContext === null || Array.isArray(rawContext)) {
+        res.status(400).json({ ok: false, error: "context должен быть JSON-объектом" });
+        return;
+      }
+      const context = rawContext as Record<string, any>;
 
       const start = process.hrtime.bigint();
       const execution = await scriptCache.evaluate(id, context);

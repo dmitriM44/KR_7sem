@@ -6,6 +6,7 @@ import { collectVariables } from "./astUtils";
 import { evaluate } from "./evaluator";
 import { MissingVariableError } from "./errors";
 import { optimize } from "./optimizer";
+import { ASTNode } from "./ast";
 
 test("collectVariables: extracts unique sorted identifiers from AST", () => {
   assert.deepEqual(collectVariables(parse("vip && total >= 10000")), ["total", "vip"]);
@@ -46,6 +47,13 @@ test("optimize: semantic equivalence on edge contexts (short-circuit, comparison
 test("optimize: division by zero is not folded (semantics preserved)", () => {
   const original = parse("x / 0");
   const optimized = optimize(original);
-  // both should evaluate to Infinity in JS for numeric x/0
   assert.equal(evaluate(optimized, { x: 5 }), evaluate(original, { x: 5 }));
+});
+
+test("evaluate: enforces step limit on deep AST", () => {
+  let node: ASTNode = { type: "Literal", value: 1 };
+  for (let i = 0; i < 300; i++) {
+    node = { type: "BinaryExpression", operator: "+", left: node, right: { type: "Literal", value: 1 } };
+  }
+  assert.throws(() => evaluate(node, {}, { maxSteps: 100 }), /Execution step limit exceeded/);
 });
