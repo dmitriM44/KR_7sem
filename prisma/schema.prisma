@@ -22,9 +22,16 @@ model DslScript {
 model ExecutionLog {
   id              Int       @id @default(autoincrement())
   scriptId        Int       @map("script_id")
+  scriptVersion   Int?      @map("script_version")
+  grammarVersion  Int?      @map("grammar_version")
   inputData       Json?     @map("input_data")
   result          Json?
   executionTimeMs Int       @map("execution_time_ms")
+  nodesBefore     Int?      @map("nodes_before")
+  nodesAfter      Int?      @map("nodes_after")
+  status          String    @default("ok")
+  errorMessage    String?   @map("error_message")
+  errorCode       String?   @map("error_code")
   script          DslScript @relation(fields: [scriptId], references: [id], onDelete: Cascade)
 
   @@index([scriptId])

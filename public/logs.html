@@ -1,20 +1,22 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DSL Platform — Журнал исполнения</title>
+  <title>DSL Platform — Журнал выполнений</title>
   <style>
     body { font-family: system-ui, sans-serif; margin: 0; background: #f5f6f8; color: #1f2430; }
     nav { background: #1f2937; color: #fff; padding: 12px 24px; display: flex; gap: 20px; }
     nav a { color: #e5e7eb; text-decoration: none; font-weight: 600; }
     nav a:hover { color: #fff; }
-    .container { max-width: 1080px; margin: 0 auto; padding: 24px; }
+    .container { max-width: 1280px; margin: 0 auto; padding: 24px; }
     h1 { font-size: 22px; margin: 12px 0 20px; }
-    table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #e2e5ea; border-radius: 8px; overflow: hidden; }
-    th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid #eef0f3; vertical-align: top; }
-    th { background: #fafbfc; font-size: 13px; color: #6b7280; }
-    code { background: #f3f4f6; padding: 2px 6px; border-radius: 4px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+    table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #e2e5ea; border-radius: 8px; overflow: hidden; font-size: 13px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #eef0f3; vertical-align: top; }
+    th { background: #fafbfc; color: #6b7280; }
+    code { background: #f3f4f6; padding: 2px 6px; border-radius: 4px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+    .ok { color: #16a34a; font-weight: 600; }
+    .err { color: #dc2626; font-weight: 600; }
     .msg { margin-top: 12px; color: #dc2626; }
   </style>
 </head>
@@ -26,10 +28,13 @@
     <a href="/logs">Журнал</a>
   </nav>
   <div class="container">
-    <h1>Журнал исполнения правил (Audit Logs)</h1>
+    <h1>Журнал выполнений (Audit Logs)</h1>
     <table>
       <thead>
-        <tr><th>ID</th><th>Правило</th><th>Input data</th><th>Результат</th><th>Время, мс</th></tr>
+        <tr>
+          <th>ID</th><th>Правило</th><th>v скрипта</th><th>v грамм.</th><th>Статус</th>
+          <th>Вход</th><th>Результат/Ошибка</th><th>Узлы до/после</th><th>Время, мс</th>
+        </tr>
       </thead>
       <tbody id="rows"></tbody>
     </table>
@@ -43,6 +48,7 @@
       return data;
     }
     function esc(v) {
+      if (v === null || v === undefined) return "";
       return JSON.stringify(v).replace(/</g, "&lt;");
     }
     async function main() {
@@ -52,11 +58,20 @@
         rows.innerHTML = "";
         for (const l of logs) {
           const tr = document.createElement("tr");
+          const status = l.status || "ok";
+          const resultCell = status === "error"
+            ? "<span class='err'>" + (l.errorCode || "ERROR") + "</span>: " + (l.errorMessage || "")
+            : "<code>" + esc(l.result) + "</code>";
+          const nodes = (l.nodesBefore != null && l.nodesAfter != null) ? (l.nodesBefore + "→" + l.nodesAfter) : "";
           tr.innerHTML =
             "<td>" + l.id + "</td>" +
-            "<td>" + (l.script ? "#" + l.script.id + " " + l.script.title + " (v" + l.script.version + ")" : l.scriptId) + "</td>" +
+            "<td>" + (l.script ? "#" + l.script.id + " " + l.script.title : l.scriptId) + "</td>" +
+            "<td>" + (l.scriptVersion ?? "") + "</td>" +
+            "<td>" + (l.grammarVersion ?? "") + "</td>" +
+            "<td class='" + (status === "ok" ? "ok" : "err") + "'>" + status + "</td>" +
             "<td><code>" + esc(l.inputData) + "</code></td>" +
-            "<td><code>" + esc(l.result) + "</code></td>" +
+            "<td>" + resultCell + "</td>" +
+            "<td>" + nodes + "</td>" +
             "<td>" + l.executionTimeMs + "</td>";
           rows.appendChild(tr);
         }

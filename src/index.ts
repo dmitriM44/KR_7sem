@@ -11,7 +11,7 @@ async function bootstrap(): Promise<void> {
     orderBy: { version: "desc" },
   });
   if (activeGrammar) {
-    setCurrentGrammar(activeGrammar.definition);
+    setCurrentGrammar(activeGrammar.definition, activeGrammar.version);
     console.log(`Active grammar loaded: v${activeGrammar.version}`);
   } else {
     console.log("Active grammar: built-in default");

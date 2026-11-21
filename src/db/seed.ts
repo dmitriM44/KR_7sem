@@ -40,27 +40,42 @@ async function main(): Promise<void> {
   await prisma.executionLog.create({
     data: {
       scriptId: orderThreshold.id,
+      scriptVersion: 1,
+      grammarVersion: 1,
       inputData: { order_total: 6000 },
       result: true,
       executionTimeMs: 12,
+      nodesBefore: 3,
+      nodesAfter: 3,
+      status: "ok",
     },
   });
 
   await prisma.executionLog.create({
     data: {
       scriptId: orderThreshold.id,
+      scriptVersion: 1,
+      grammarVersion: 1,
       inputData: { order_total: 1200 },
       result: false,
       executionTimeMs: 8,
+      nodesBefore: 3,
+      nodesAfter: 3,
+      status: "ok",
     },
   });
 
   await prisma.executionLog.create({
     data: {
       scriptId: earlyBird.id,
+      scriptVersion: 2,
+      grammarVersion: 1,
       inputData: { vip: true, total: 15000 },
       result: true,
       executionTimeMs: 15,
+      nodesBefore: 5,
+      nodesAfter: 5,
+      status: "ok",
     },
   });
 

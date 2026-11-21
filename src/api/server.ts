@@ -4,9 +4,10 @@ import path from "node:path";
 import { PingResult, ping } from "../core";
 import { scriptCache } from "../core/cache";
 import { optimize } from "../core/optimizer";
-import { createParserFromDefinition, parse, setCurrentGrammar } from "../core/grammar";
+import { createParserFromDefinition, getCurrentGrammarVersion, parse, setCurrentGrammar } from "../core/grammar";
 import { collectVariables } from "../core/astUtils";
 import { isMissingVariableError } from "../core/errors";
+import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 
 interface CreateScriptBody {
@@ -105,21 +106,33 @@ export function createApp(): Express {
   });
 
   app.post("/api/scripts/:id/execute", async (req: Request, res: Response) => {
-    try {
-      const id = Number(req.params.id);
-      const rawContext = req.body?.context ?? {};
-      if (typeof rawContext !== "object" || rawContext === null || Array.isArray(rawContext)) {
-        res.status(400).json({ ok: false, error: "context должен быть JSON-объектом" });
-        return;
-      }
-      const context = rawContext as Record<string, any>;
+    const id = Number(req.params.id);
+    const rawContext = req.body?.context ?? {};
+    if (typeof rawContext !== "object" || rawContext === null || Array.isArray(rawContext)) {
+      res.status(400).json({ ok: false, error: "context должен быть JSON-объектом" });
+      return;
+    }
+    const context = rawContext as Record<string, any>;
+    const compiled = scriptCache.get(id);
+    const grammarVersion = getCurrentGrammarVersion();
+    const start = process.hrtime.bigint();
 
-      const start = process.hrtime.bigint();
+    try {
       const execution = await scriptCache.evaluate(id, context);
       const executionTimeMs = Number(process.hrtime.bigint() - start) / 1_000_000;
 
       await prisma.executionLog.create({
-        data: { scriptId: id, inputData: context, result: execution.result, executionTimeMs: Math.round(executionTimeMs) },
+        data: {
+          scriptId: id,
+          scriptVersion: compiled?.version ?? null,
+          grammarVersion,
+          inputData: context,
+          result: execution.result,
+          executionTimeMs: Math.round(executionTimeMs),
+          nodesBefore: execution.nodesBefore,
+          nodesAfter: execution.nodesAfter,
+          status: "ok",
+        },
       });
 
       res.json({
@@ -128,8 +141,27 @@ export function createApp(): Express {
         executionTimeMs: Math.round(executionTimeMs * 1000) / 1000,
         nodesBefore: execution.nodesBefore,
         nodesAfter: execution.nodesAfter,
+        grammarVersion,
       });
     } catch (error) {
+      const executionTimeMs = Number(process.hrtime.bigint() - start) / 1_000_000;
+      const code = isMissingVariableError(error) ? error.code : "EXECUTION_ERROR";
+      await prisma.executionLog.create({
+        data: {
+          scriptId: id,
+          scriptVersion: compiled?.version ?? null,
+          grammarVersion,
+          inputData: context,
+          result: Prisma.DbNull,
+          executionTimeMs: Math.round(executionTimeMs),
+          nodesBefore: compiled?.nodesBefore ?? null,
+          nodesAfter: compiled?.nodesAfter ?? null,
+          status: "error",
+          errorMessage: errorMessage(error),
+          errorCode: code,
+        },
+      }).catch(() => undefined);
+
       if (isMissingVariableError(error)) {
         const providedSet = new Set(error.provided);
         const suggestions = error.required.filter((v) => v !== error.variable && !providedSet.has(v));
@@ -146,7 +178,7 @@ export function createApp(): Express {
         });
         return;
       }
-      res.status(400).json({ ok: false, error: errorMessage(error) });
+      res.status(400).json({ ok: false, error: errorMessage(error), code: "EXECUTION_ERROR" });
     }
   });
 
@@ -206,7 +238,7 @@ export function createApp(): Express {
         });
       });
 
-      setCurrentGrammar(definition);
+      setCurrentGrammar(definition, created.version);
       res.json({ ok: true, grammar: { id: created.id, version: created.version } });
     } catch (error) {
       console.error("[grammar] failed to apply:", errorMessage(error));

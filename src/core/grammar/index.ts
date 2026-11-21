@@ -7,9 +7,14 @@ export type ParseFn = (input: string) => ASTNode;
 
 let currentGrammar: GrammarDefinition = assertValidGrammar(defaultGrammarJson);
 let currentParse: ParseFn = createTableDrivenParser(currentGrammar);
+let currentGrammarVersion = 1;
 
 export function getCurrentGrammar(): GrammarDefinition {
   return currentGrammar;
+}
+
+export function getCurrentGrammarVersion(): number {
+  return currentGrammarVersion;
 }
 
 export function getCurrentParser(): ParseFn {
@@ -22,12 +27,13 @@ export function parse(input: string): ASTNode {
 }
 
 /** Validates and activates a new grammar definition; returns the activated grammar. */
-export function setCurrentGrammar(def: unknown): GrammarDefinition {
+export function setCurrentGrammar(def: unknown, version = currentGrammarVersion): GrammarDefinition {
   const grammar = assertValidGrammar(def);
   const parser = createTableDrivenParser(grammar);
   // Swap atomically at module level after successful creation.
   currentGrammar = grammar;
   currentParse = parser;
+  currentGrammarVersion = version;
   return grammar;
 }
 

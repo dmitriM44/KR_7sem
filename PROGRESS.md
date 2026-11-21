@@ -1,19 +1,23 @@
-# PROGRESS
+﻿# PROGRESS
 
-## Session 1 (in progress)
-- [x] Baseline: 18 tests, typecheck green, main clean (a17d676)
-- [x] 1. Declarative grammar JSON + table-driven parser + 4 tests (c994a72)
-- [x] 2. grammar_versions, startup load, PUT /api/grammar with compat check+rollback (verified: PID unchanged)
-- [x] 3. Optimization: logical simplification + CSE passes, pipeline, nodesBefore/nodesAfter в execute (10 tests)
-- [x] 4. scripts/bench.ts + docs/benchmarks.md (21->9 узлов, p95 ~0.0004->0.0002ms, ~50%)
-- [x] 5. Docs: architecture.md, grammar.md, benchmarks.md, README, results.txt обновлены
+- [x] Инициализация проекта, TypeScript strict, базовая структура
+- [x] Ядро DSL: AST, evaluator, lexer/parser, constant folding
+- [x] Prisma + PostgreSQL: schema, миграции, seed
+- [x] ScriptCache: загрузка активных правил, атомарный hot reload
+- [x] REST API + минимальный web UI
+- [x] Декларативная грамматика JSON + table-driven parser, grammar_versions, PUT /api/grammar с compatibility check/rollback
+- [x] Оптимизации: logical simplification, CSE/identical subtrees, nodesBefore/nodesAfter в execute
+- [x] Бенчмарк scripts/bench.ts + docs/benchmarks.md
+- [x] Документация: architecture.md, grammar.md, README, results.txt
 
-## Notes
-- Keep old parser.ts as reference for comparative tests.
-- Hot grammar replacement must not touch already compiled cache.
+## Доработки (Session 2)
+- [x] Контракт контекста: collectVariables, equiredVariables в API, структурированная ошибка MISSING_VARIABLE (400, details.variable/required/provided/suggestions)
+- [x] UI редактора: показ требуемых переменных, автоподстановка примера контекста под выбранное правило, понятное сообщение об ошибке
+- [x] Безопасность/лимиты: лимит тела JSON 64kb, макс. размер кода правила, проверка типа context, лимиты шагов/глубины evaluator
+- [x] Наблюдаемость: ExecutionLog расширен (scriptVersion, grammarVersion, status, errorCode/errorMessage, nodesBefore/nodesAfter), логирование ошибок выполнения, журнал в UI
 
-## Done
-Все запланированные пункты выполнены. Тесты: 36, typecheck: ok.
-
-## Session 2 (in progress)
-- [x] Контракт контекста: collectVariables, валидация отсутствующих переменных, структурированная ошибка MISSING_VARIABLE (400)
+## Проверка
+- 
+pm run typecheck — ok
+- 
+pm test — 37 pass / 0 fail
