@@ -5,6 +5,8 @@ import { PingResult, ping } from "../core";
 import { scriptCache } from "../core/cache";
 import { optimize } from "../core/optimizer";
 import { createParserFromDefinition, parse, setCurrentGrammar } from "../core/grammar";
+import { collectVariables } from "../core/astUtils";
+import { isMissingVariableError } from "../core/errors";
 import { prisma } from "../db/prisma";
 
 interface CreateScriptBody {
@@ -119,6 +121,22 @@ export function createApp(): Express {
         nodesAfter: execution.nodesAfter,
       });
     } catch (error) {
+      if (isMissingVariableError(error)) {
+        const providedSet = new Set(error.provided);
+        const suggestions = error.required.filter((v) => v !== error.variable && !providedSet.has(v));
+        res.status(400).json({
+          ok: false,
+          error: error.message,
+          code: error.code,
+          details: {
+            variable: error.variable,
+            required: error.required,
+            provided: error.provided,
+            suggestions,
+          },
+        });
+        return;
+      }
       res.status(400).json({ ok: false, error: errorMessage(error) });
     }
   });
@@ -216,12 +234,19 @@ function compileCode(code: string): void {
 }
 
 function toScriptJson(script: { id: number; title: string; code: string; version: number; isActive: boolean }): Record<string, unknown> {
+  let requiredVariables: string[] = [];
+  try {
+    requiredVariables = collectVariables(parse(script.code));
+  } catch {
+    requiredVariables = [];
+  }
   return {
     id: script.id,
     title: script.title,
     code: script.code,
     version: script.version,
     isActive: script.isActive,
+    requiredVariables,
   };
 }
 

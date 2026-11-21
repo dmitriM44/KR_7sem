@@ -1,4 +1,4 @@
-const select = document.getElementById("scriptId");
+﻿const select = document.getElementById("scriptId");
 const codeInput = document.getElementById("code");
 const contextInput = document.getElementById("context");
 const saveMsg = document.getElementById("saveMsg");
@@ -15,7 +15,10 @@ async function api(url, method, body) {
   });
   const data = await res.json();
   if (!res.ok) {
-    throw new Error(data.error || "HTTP " + res.status);
+    const err = new Error(data.error || "HTTP " + res.status);
+    err.details = data.details;
+    err.code = data.code;
+    throw err;
   }
   return data;
 }
@@ -23,6 +26,22 @@ async function api(url, method, body) {
 function setMsg(el, text, ok) {
   el.textContent = text;
   el.className = "msg " + (ok ? "ok" : "err");
+}
+
+function sampleContext(requiredVariables) {
+  const sample = {};
+  for (const name of requiredVariables || []) {
+    if (name === "order_total" || name === "total" || name === "amount" || name === "price") {
+      sample[name] = name === "order_total" ? 6000 : 15000;
+    } else if (name === "vip" || name.startsWith("is_") || name.startsWith("has_") || name === "active") {
+      sample[name] = true;
+    } else if (name === "items" || name === "count" || name === "quantity") {
+      sample[name] = 3;
+    } else {
+      sample[name] = "";
+    }
+  }
+  return sample;
 }
 
 async function loadScripts() {
@@ -54,9 +73,13 @@ function onSelect() {
   const s = scripts.find((x) => x.id === Number(select.value));
   if (s) {
     codeInput.value = s.code;
+    const vars = s.requiredVariables || [];
+    const sample = sampleContext(vars);
+    contextInput.value = JSON.stringify(sample, null, 2);
     result.textContent = "—";
     runMsg.textContent = "";
-    setMsg(saveMsg, "Загружено правило #" + s.id + " v" + s.version, true);
+    const varsLabel = vars.length ? " Требуемые переменные: " + vars.join(", ") + "." : " Переменных не требуется.";
+    setMsg(saveMsg, "Загружено правило #" + s.id + " v" + s.version + "." + varsLabel + " Контекст обновлён под правило.", true);
   }
 }
 
@@ -73,7 +96,8 @@ async function onSave() {
     }
     const opt = select.options[select.selectedIndex];
     opt.textContent = "#" + s.id + " " + s.title + " (v" + s.version + ")";
-    setMsg(saveMsg, "Сохранено: версия " + s.version + " — правило обновлено на лету (hot reload)", true);
+    const vars = s.requiredVariables || [];
+    setMsg(saveMsg, "Сохранено: v" + s.version + " (hot reload). Требуемые переменные: " + (vars.join(", ") || "нет") + ".", true);
   } catch (e) {
     setMsg(saveMsg, "Ошибка сохранения: " + e.message, false);
   }
@@ -93,15 +117,24 @@ async function onRun() {
     const data = await api("/api/scripts/" + id + "/execute", "POST", { context: ctx });
     const roundTrip = performance.now() - t0;
     result.textContent = JSON.stringify(data.result, null, 2);
+    const nodes = (data.nodesBefore !== undefined) ? " · узлы: " + data.nodesBefore + "→" + data.nodesAfter : "";
     setMsg(
       runMsg,
       "Результат: " + JSON.stringify(data.result) +
         " · исполнение: " + data.executionTimeMs + " мс" +
-        " · HTTP-запрос: " + roundTrip.toFixed(2) + " мс",
+        nodes +
+        " · HTTP: " + roundTrip.toFixed(2) + " мс",
       true,
     );
   } catch (e) {
-    setMsg(runMsg, "Ошибка выполнения: " + e.message, false);
+    let msg = "Ошибка выполнения: " + e.message;
+    if (e.code === "MISSING_VARIABLE" && e.details) {
+      msg += ". Требуются: [" + (e.details.required || []).join(", ") + "]; переданы: [" + (e.details.provided || []).join(", ") + "]";
+      if (e.details.suggestions && e.details.suggestions.length) {
+        msg += ". Проверьте: " + e.details.suggestions.join(", ");
+      }
+    }
+    setMsg(runMsg, msg, false);
   }
 }
 

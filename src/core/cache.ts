@@ -1,6 +1,8 @@
 ﻿import { PrismaClient } from "@prisma/client";
 
 import { ASTNode } from "./ast";
+import { collectVariables } from "./astUtils";
+import { isMissingVariableError, MissingVariableError } from "./errors";
 import { evaluate as evalAst } from "./evaluator";
 import { optimizeWithStats } from "./optimizer";
 import { parse } from "./grammar";
@@ -58,8 +60,16 @@ export class ScriptCache {
     if (!compiled) {
       throw new Error(`Rule ${scriptId} is not loaded in cache`);
     }
-    const result = evalAst(compiled.ast, context);
-    return { result, nodesBefore: compiled.nodesBefore, nodesAfter: compiled.nodesAfter };
+    try {
+      const result = evalAst(compiled.ast, context);
+      return { result, nodesBefore: compiled.nodesBefore, nodesAfter: compiled.nodesAfter };
+    } catch (error) {
+      if (isMissingVariableError(error)) {
+        const required = collectVariables(compiled.ast);
+        throw new MissingVariableError(error.variable, required, Object.keys(context).sort());
+      }
+      throw error;
+    }
   }
 
   private compile(id: number, version: number, code: string): CompiledScript {

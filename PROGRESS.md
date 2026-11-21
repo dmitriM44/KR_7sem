@@ -13,4 +13,7 @@
 - Hot grammar replacement must not touch already compiled cache.
 
 ## Done
-Все запланированные пункты выполнены. Тесты: 32, typecheck: ok.
+Все запланированные пункты выполнены. Тесты: 36, typecheck: ok.
+
+## Session 2 (in progress)
+- [x] Контракт контекста: collectVariables, валидация отсутствующих переменных, структурированная ошибка MISSING_VARIABLE (400)

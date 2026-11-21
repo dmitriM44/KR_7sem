@@ -1,4 +1,5 @@
-import { ASTNode, BinaryExpression } from "./ast";
+﻿import { ASTNode, BinaryExpression } from "./ast";
+import { MissingVariableError } from "./errors";
 
 export function evaluate(node: ASTNode, context: Record<string, any>): any {
   switch (node.type) {
@@ -9,13 +10,13 @@ export function evaluate(node: ASTNode, context: Record<string, any>): any {
     case "BinaryExpression":
       return evaluateBinary(node, context);
     default:
-      throw new Error(`Неизвестный тип узла AST: ${(node as ASTNode).type}`);
+      throw new Error(`Unknown AST node type: ${(node as ASTNode).type}`);
   }
 }
 
 function resolveIdentifier(name: string, context: Record<string, any>): any {
   if (!(name in context)) {
-    throw new Error(`Неизвестная переменная: ${name}`);
+    throw new MissingVariableError(name, [], Object.keys(context).sort());
   }
   return context[name];
 }

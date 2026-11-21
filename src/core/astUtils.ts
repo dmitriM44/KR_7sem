@@ -23,3 +23,23 @@ export function astEqual(a: ASTNode, b: ASTNode): boolean {
     }
   }
 }
+
+export function collectVariables(node: ASTNode): string[] {
+  const vars = new Set<string>();
+  walk(node, vars);
+  return Array.from(vars).sort();
+}
+
+function walk(node: ASTNode, vars: Set<string>): void {
+  switch (node.type) {
+    case "Literal":
+      return;
+    case "Identifier":
+      vars.add(node.name);
+      return;
+    case "BinaryExpression":
+      walk(node.left, vars);
+      walk(node.right, vars);
+      return;
+  }
+}
