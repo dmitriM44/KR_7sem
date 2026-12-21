@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Язык выражений · DSL Platform</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" href="data:,">
+  <script defer src="/app.js"></script>
+</head>
+<body data-page="grammar">
+<aside>
+  <a class="brand" href="/"><b aria-hidden="true">λ</b> DSL Platform</a>
+  <nav aria-label="Работа с правилами">
+    <a href="/scripts">Правила</a>
+  </nav>
+  <nav class="secondary-nav" aria-labelledby="additional">
+    <span id="additional">Дополнительно</span>
+    <a href="/logs">История проверок</a>
+    <a href="/grammar" aria-current="page">Язык выражений</a>
+  </nav>
+</aside>
+<main>
+<h1>Язык выражений</h1>
+<p class="intro">Какие значения, имена и операции можно использовать в правилах.</p>
+<div id="message" role="status" aria-live="polite">Загрузка данных…</div>
+<details id="errorDetails" hidden>
+  <summary>Технические подробности запроса</summary>
+  <pre id="errorText"></pre>
+</details>
+<section aria-labelledby="syntaxHeading">
+  <header><h2 id="syntaxHeading">Действующие правила языка</h2><button id="editDefinition" disabled>Изменить определение</button></header>
+  <div id="language"></div>
+  <details id="grammarDetails">
+    <summary>Технические подробности</summary>
+    <p id="version"></p>
+    <p id="identifierPattern"></p>
+  </details>
+  <details id="jsonDetails">
+    <summary>Определение в JSON</summary>
+    <pre id="definitionView" tabindex="0"></pre>
+  </details>
+</section>
+<section id="grammarEditor" hidden aria-labelledby="editHeading">
+  <h2 id="editHeading">Изменение определения</h2>
+  <p id="editWarning">Перед применением сервер заново скомпилирует все активные правила. Если хотя бы одно правило несовместимо, действующий язык сохранится.</p>
+  <label>JSON-определение<textarea id="definition" rows="15" spellcheck="false" aria-describedby="editWarning"></textarea></label>
+  <div class="actions">
+    <button id="validate">Проверить JSON</button>
+    <button class="primary" id="publish">Применить новую грамматику</button>
+    <button id="restore">Восстановить текст</button>
+  </div>
+</section>
+</main>
+</body>
+</html>

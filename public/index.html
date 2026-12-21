@@ -1,59 +1,34 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ru">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DSL Platform — Дашборд</title>
-  <style>
-    body { font-family: system-ui, sans-serif; margin: 0; background: #f5f6f8; color: #1f2430; }
-    nav { background: #1f2937; color: #fff; padding: 12px 24px; display: flex; gap: 20px; }
-    nav a { color: #e5e7eb; text-decoration: none; font-weight: 600; }
-    nav a:hover { color: #fff; }
-    .container { max-width: 960px; margin: 0 auto; padding: 24px; }
-    h1 { font-size: 22px; margin: 12px 0 20px; }
-    .cards { display: flex; gap: 16px; }
-    .card { flex: 1; background: #fff; border: 1px solid #e2e5ea; border-radius: 8px; padding: 20px; text-align: center; }
-    .card .num { font-size: 34px; font-weight: 700; color: #2563eb; }
-    .card .lbl { margin-top: 6px; color: #6b7280; }
-    .msg { margin-top: 16px; color: #6b7280; }
-  </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Проверка правил · DSL Platform</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" href="data:,">
 </head>
-<body>
-  <nav>
-    <a href="/">Дашборд</a>
-    <a href="/scripts">Реестр правил</a>
-    <a href="/editor">Редактор DSL</a>
-    <a href="/logs">Журнал</a>
+<body data-page="index">
+<aside>
+  <a class="brand" href="/"><b aria-hidden="true">λ</b> DSL Platform</a>
+  <nav aria-label="Работа с правилами">
+    <a href="/scripts">Правила</a>
   </nav>
-  <div class="container">
-    <h1>Общий дашборд</h1>
-    <div class="cards">
-      <div class="card"><div class="num" id="cntScripts">—</div><div class="lbl">Правил в реестре</div></div>
-      <div class="card"><div class="num" id="cntActive">—</div><div class="lbl">Активных правил</div></div>
-      <div class="card"><div class="num" id="cntLogs">—</div><div class="lbl">Исполнений (журнал)</div></div>
-    </div>
-    <div class="msg" id="status"></div>
-  </div>
-  <script>
-    async function get(url) {
-      const res = await fetch(url);
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "HTTP " + res.status);
-      return data;
-    }
-    async function main() {
-      try {
-        const scripts = (await get("/api/scripts")).scripts;
-        const logs = (await get("/api/logs")).logs;
-        document.getElementById("cntScripts").textContent = scripts.length;
-        document.getElementById("cntActive").textContent = scripts.filter((s) => s.isActive).length;
-        document.getElementById("cntLogs").textContent = logs.length;
-        document.getElementById("status").textContent = "Данные загружены из /api/scripts и /api/logs.";
-      } catch (e) {
-        document.getElementById("status").textContent = "Ошибка загрузки: " + e.message;
-      }
-    }
-    main();
-  </script>
+  <nav class="secondary-nav" aria-labelledby="additional">
+    <span id="additional">Дополнительно</span>
+    <a href="/logs">История проверок</a>
+    <a href="/grammar">Язык выражений</a>
+  </nav>
+</aside>
+<main>
+<section class="welcome">
+  <h1>Проверяйте правила на своих данных</h1>
+  <ol>
+    <li>Создайте правило и сохраните выражение.</li>
+    <li>Введите данные для проверки.</li>
+    <li>Выполните правило и посмотрите результат.</li>
+  </ol>
+  <a class="primary" href="/scripts">Открыть правила</a>
+</section>
+</main>
 </body>
 </html>

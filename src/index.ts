@@ -20,8 +20,9 @@ async function bootstrap(): Promise<void> {
   const loaded = await scriptCache.loadActiveScripts();
   console.log(`Loaded active rules into cache: ${loaded}`);
 
-  app.listen(PORT, () => {
-    console.log(`DSL platform started: http://localhost:${PORT}`);
+  const server = app.listen(PORT, () => {
+    const address = server.address();
+    console.log(`DSL platform started: http://localhost:${typeof address === "object" && address ? address.port : PORT}`);
   });
 }
 

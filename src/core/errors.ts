@@ -1,4 +1,13 @@
-﻿export class MissingVariableError extends Error {
+﻿export class CompilationLimitError extends Error {
+  readonly code = "DSL_COMPILATION_LIMIT" as const;
+
+  constructor(resource: string, limit: number) {
+    super(`Compilation ${resource} limit exceeded (${limit})`);
+    this.name = "CompilationLimitError";
+  }
+}
+
+export class MissingVariableError extends Error {
   readonly code = "MISSING_VARIABLE" as const;
   readonly variable: string;
   readonly required: string[];

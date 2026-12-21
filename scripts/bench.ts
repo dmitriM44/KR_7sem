@@ -1,69 +1,54 @@
-﻿import { performance } from "node:perf_hooks";
-
+import assert from "node:assert/strict";
+import { cpus, release } from "node:os";
+import { performance } from "node:perf_hooks";
 import { parse } from "../src/core/grammar";
 import { evaluate } from "../src/core/evaluator";
 import { optimizeWithStats } from "../src/core/optimizer";
-import { countNodes } from "../src/core/astUtils";
 
-function percentile(sorted: number[], p: number): number {
-  if (sorted.length === 0) return 0;
-  const idx = Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1);
-  return sorted[Math.max(0, idx)];
+const cases: Array<[string, Record<string, unknown>, unknown]> = [
+  ["x > (2 * 5)", { x: 12 }, true],
+  ["a > 5 && a > 3 && (b + (2 * 25) > c || b + 50 > c)", { a: 10, b: 30, c: 70 }, true],
+  ["price * quantity + tax", { price: 30, quantity: 2, tax: 5 }, 65],
+  ["false && missing", {}, false],
+];
+const batches = 40;
+const evaluations = 5000;
+const optimizations = 500;
+const warmup = 5000;
+
+function batch(iterations: number, operation: () => number, expected: number): number {
+  let sum = 0;
+  const start = performance.now();
+  for (let i = 0; i < iterations; i++) sum += operation();
+  const microseconds = (performance.now() - start) * 1000 / iterations;
+  assert.equal(sum, expected * iterations);
+  return microseconds;
 }
 
-function runBench(): void {
-  const rule = "a > 5 && a > 3 && (b + (2 * 25) > c || b + 50 > c)";
-  const context = { a: 10, b: 30, c: 70 };
-
-  const parsed = parse(rule);
-  const { ast: optimized, nodesBefore, nodesAfter } = optimizeWithStats(parsed);
-
-  const beforeResult = evaluate(parsed, context);
-  const afterResult = evaluate(optimized, context);
-  if (beforeResult !== afterResult) {
-    throw new Error(`Semantic mismatch: before=${String(beforeResult)} after=${String(afterResult)}`);
-  }
-
-  const iterations = 10_000;
-
-  // Warmup
-  for (let i = 0; i < 500; i++) {
-    evaluate(parsed, context);
-    evaluate(optimized, context);
-  }
-
-  const timesBefore: number[] = new Array(iterations);
-  for (let i = 0; i < iterations; i++) {
-    const t0 = performance.now();
-    evaluate(parsed, context);
-    timesBefore[i] = performance.now() - t0;
-  }
-
-  const timesAfter: number[] = new Array(iterations);
-  for (let i = 0; i < iterations; i++) {
-    const t0 = performance.now();
-    evaluate(optimized, context);
-    timesAfter[i] = performance.now() - t0;
-  }
-
-  timesBefore.sort((a, b) => a - b);
-  timesAfter.sort((a, b) => a - b);
-
-  const p50Before = percentile(timesBefore, 50);
-  const p95Before = percentile(timesBefore, 95);
-  const p50After = percentile(timesAfter, 50);
-  const p95After = percentile(timesAfter, 95);
-  const speedupP95 = p95Before > 0 ? ((p95Before - p95After) / p95Before) * 100 : 0;
-
-  console.log(JSON.stringify({
-    rule,
-    iterations,
-    nodes: { before: nodesBefore, after: nodesAfter, parsedCheck: countNodes(parsed) },
-    result: afterResult,
-    before: { p50_ms: p50Before, p95_ms: p95Before },
-    after: { p50_ms: p50After, p95_ms: p95After },
-    speedup_p95_percent: speedupP95,
-  }, null, 2));
+function percentiles(samples: number[]) {
+  samples.sort((a, b) => a - b);
+  return [0.5, 0.95].map(q => Number(samples[Math.ceil(samples.length * q) - 1].toFixed(4)));
 }
 
-runBench();
+console.log(JSON.stringify({ node: process.version, v8: process.versions.v8, platform: process.platform,
+  arch: process.arch, os: release(), cpu: cpus()[0].model, warmup, batches, evaluations, optimizations }));
+for (const [rule, context, expected] of cases) {
+  const original = parse(rule);
+  const { ast, nodesBefore, nodesAfter } = optimizeWithStats(original);
+  assert.ok(Object.is(evaluate(original, context), expected));
+  assert.ok(Object.is(evaluate(ast, context), expected));
+  const before = () => Number(evaluate(original, context));
+  const after = () => Number(evaluate(ast, context));
+  const optimize = () => optimizeWithStats(original).nodesAfter;
+  for (const op of [before, after]) batch(warmup, op, Number(expected));
+  batch(warmup, optimize, nodesAfter);
+  const raw: number[] = [], optimized: number[] = [], overhead: number[] = [];
+  for (let i = 0; i < batches; i++) {
+    if (i % 2 === 0) raw.push(batch(evaluations, before, Number(expected)));
+    optimized.push(batch(evaluations, after, Number(expected)));
+    if (i % 2 === 1) raw.push(batch(evaluations, before, Number(expected)));
+    overhead.push(batch(optimizations, optimize, nodesAfter));
+  }
+  console.log(JSON.stringify({ rule, context, result: expected, nodesBefore, nodesAfter,
+    before_us: percentiles(raw), after_us: percentiles(optimized), optimization_us: percentiles(overhead) }));
+}

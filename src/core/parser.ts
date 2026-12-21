@@ -1,16 +1,20 @@
 import { ASTNode, BinaryExpression, BinaryOperator } from "./ast";
+import { checkAstLimits } from "./astUtils";
 import { Token, TokenType, tokenize } from "./lexer";
+import { checkCompilationLimit, MAX_GROUPING_DEPTH } from "./limits";
 
 export function parse(input: string): ASTNode {
   const tokens = tokenize(input);
   const parser = new Parser(tokens);
   const node = parser.parseExpression();
   parser.expect(TokenType.End);
+  checkAstLimits(node);
   return node;
 }
 
 export class Parser {
   private position = 0;
+  private groupingDepth = 0;
 
   constructor(private readonly tokens: Token[]) {}
 
@@ -130,11 +134,14 @@ export class Parser {
         return { type: "Literal", value: token.value };
       case TokenType.Identifier:
         return this.parseIdentifierOrKeyword();
-      case TokenType.LeftParen:
+      case TokenType.LeftParen: {
+        checkCompilationLimit("grouping depth", ++this.groupingDepth, MAX_GROUPING_DEPTH);
         this.position++;
         const inner = this.parseLogicalOr();
         this.expect(TokenType.RightParen);
+        this.groupingDepth--;
         return inner;
+      }
       default:
         throw this.error(`Неожиданный токен "${token.value}"`);
     }

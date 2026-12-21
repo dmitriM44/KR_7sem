@@ -1,82 +1,53 @@
-﻿import { PrismaClient } from "@prisma/client";
-
-import { ASTNode } from "./ast";
-import { collectVariables } from "./astUtils";
-import { isMissingVariableError, MissingVariableError } from "./errors";
-import { evaluate as evalAst } from "./evaluator";
-import { optimizeWithStats } from "./optimizer";
-import { parse } from "./grammar";
+import { DslScript } from "@prisma/client";
 import { prisma } from "../db/prisma";
+import { collectVariables } from "./astUtils";
+import { evaluate } from "./evaluator";
+import { isMissingVariableError, MissingVariableError } from "./errors";
+import { getCurrentGrammarVersion, parse, ParseFn } from "./grammar";
+import { optimizeWithStats } from "./optimizer";
 
-export interface CompiledScript {
-  id: number;
-  version: number;
-  ast: ASTNode;
-  nodesBefore: number;
-  nodesAfter: number;
+export function compile(code: string, parser: ParseFn = parse, grammarVersion = getCurrentGrammarVersion()) {
+  const { originalAst, ast, nodesBefore, nodesAfter } = optimizeWithStats(parser(code));
+  return { originalAst, ast, nodesBefore, nodesAfter, grammarVersion, requiredVariables: collectVariables(originalAst) };
 }
 
-export interface ScriptExecution {
-  result: any;
-  nodesBefore: number;
-  nodesAfter: number;
-}
+export type CompiledScript = ReturnType<typeof compile> & { id: number; version: number };
 
-export class ScriptCache {
-  private readonly scripts = new Map<string, CompiledScript>();
-
-  constructor(private readonly db: PrismaClient = prisma) {}
-
-  get(scriptId: string | number): CompiledScript | undefined {
-    return this.scripts.get(String(scriptId));
+export function execute(script: CompiledScript, context: Record<string, unknown>) {
+  try {
+    return evaluate(script.ast, context);
+  } catch (error) {
+    if (isMissingVariableError(error)) {
+      throw new MissingVariableError(error.variable, script.requiredVariables, Object.keys(context).sort());
+    }
+    throw error;
   }
+}
+
+class ScriptCache {
+  private scripts = new Map<number, CompiledScript>();
+
+  get(id: number) { return this.scripts.get(id); }
+
+  publish(row: DslScript, prepared?: ReturnType<typeof compile>) {
+    if (prepared && row.isActive) this.scripts.set(row.id, { ...prepared, id: row.id, version: row.version });
+    else this.scripts.delete(row.id);
+  }
+
+  replace(scripts: Map<number, CompiledScript>) { this.scripts = scripts; }
 
   async loadActiveScripts(): Promise<number> {
-    const active = await this.db.dslScript.findMany({ where: { isActive: true } });
-    let loaded = 0;
-    for (const script of active) {
+    const active = await prisma.dslScript.findMany({ where: { isActive: true } });
+    const next = new Map<number, CompiledScript>();
+    for (const row of active) {
       try {
-        this.compile(script.id, script.version, script.code);
-        loaded++;
+        next.set(row.id, { ...compile(row.code), id: row.id, version: row.version });
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        console.warn(`Script ${script.id} skipped: ${message}`);
+        throw new Error(`Ошибка компиляции активного правила #${row.id}: ${error}`);
       }
     }
-    return loaded;
-  }
-
-  async reloadScript(scriptId: string | number): Promise<CompiledScript> {
-    const id = Number(scriptId);
-    const script = await this.db.dslScript.findUnique({ where: { id } });
-    if (!script) {
-      throw new Error(`Script ${id} not found in database`);
-    }
-    return this.compile(script.id, script.version, script.code);
-  }
-
-  async evaluate(scriptId: string | number, context: Record<string, any>): Promise<ScriptExecution> {
-    const compiled = this.get(scriptId);
-    if (!compiled) {
-      throw new Error(`Rule ${scriptId} is not loaded in cache`);
-    }
-    try {
-      const result = evalAst(compiled.ast, context);
-      return { result, nodesBefore: compiled.nodesBefore, nodesAfter: compiled.nodesAfter };
-    } catch (error) {
-      if (isMissingVariableError(error)) {
-        const required = collectVariables(compiled.ast);
-        throw new MissingVariableError(error.variable, required, Object.keys(context).sort());
-      }
-      throw error;
-    }
-  }
-
-  private compile(id: number, version: number, code: string): CompiledScript {
-    const { ast, nodesBefore, nodesAfter } = optimizeWithStats(parse(code));
-    const compiled: CompiledScript = { id, version, ast, nodesBefore, nodesAfter };
-    this.scripts.set(String(id), compiled);
-    return compiled;
+    this.replace(next);
+    return next.size;
   }
 }
 

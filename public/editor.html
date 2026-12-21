@@ -1,64 +1,77 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ru">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DSL Platform — Редактор правил</title>
-  <style>
-    body { font-family: system-ui, sans-serif; margin: 0; background: #f5f6f8; color: #1f2430; }
-    nav { background: #1f2937; color: #fff; padding: 12px 24px; display: flex; gap: 20px; }
-    nav a { color: #e5e7eb; text-decoration: none; font-weight: 600; }
-    nav a:hover { color: #fff; }
-    .container { max-width: 860px; margin: 0 auto; padding: 24px; }
-    h1 { font-size: 20px; margin: 12px 0 8px; }
-    label { display: block; font-size: 13px; font-weight: 600; margin: 14px 0 6px; }
-    select, textarea, button { font: inherit; width: 100%; box-sizing: border-box; }
-    select { padding: 8px; border: 1px solid #ccd0d8; border-radius: 6px; background: #fff; }
-    textarea { padding: 10px; border: 1px solid #ccd0d8; border-radius: 6px; font-family: ui-monospace, Consolas, monospace; font-size: 14px; min-height: 140px; resize: vertical; }
-    #context { min-height: 60px; }
-    .row { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
-    button { flex: 0 0 auto; padding: 9px 18px; border: 0; border-radius: 6px; cursor: pointer; font-weight: 600; }
-    #saveBtn { background: #2563eb; color: #fff; }
-    #runBtn { background: #16a34a; color: #fff; }
-    .msg { margin-top: 8px; font-size: 13px; min-height: 18px; }
-    .msg.ok { color: #16a34a; }
-    .msg.err { color: #dc2626; }
-    .result { background: #fff; border: 1px solid #ccd0d8; border-radius: 6px; padding: 12px; font-family: ui-monospace, Consolas, monospace; overflow-x: auto; }
-  </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Работа с правилом · DSL Platform</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" href="data:,">
+  <script defer src="/app.js"></script>
 </head>
-<body>
-  <nav>
-    <a href="/">Дашборд</a>
-    <a href="/scripts">Реестр правил</a>
-    <a href="/editor">Редактор DSL</a>
-    <a href="/logs">Журнал</a>
+<body data-page="editor">
+<aside>
+  <a class="brand" href="/"><b aria-hidden="true">λ</b> DSL Platform</a>
+  <nav aria-label="Работа с правилами">
+    <a href="/scripts" aria-current="page">Правила</a>
   </nav>
-  <div class="container">
-    <h1>Редактор DSL и горячая замена (Hot Reload)</h1>
-
-    <label for="scriptId">Правило</label>
-    <select id="scriptId"></select>
-
-    <label for="code">Код DSL</label>
-    <textarea id="code" spellcheck="false" placeholder="order_total > 5000"></textarea>
-
-    <div class="row">
-      <button id="saveBtn">Сохранить и обновить (Hot Reload)</button>
-      <div id="saveMsg" class="msg"></div>
-    </div>
-
-    <label for="context">JSON-контекст</label>
-    <textarea id="context" spellcheck="false" rows="3">{"order_total": 6000}</textarea>
-
-    <div class="row">
-      <button id="runBtn">Выполнить</button>
-      <div id="runMsg" class="msg"></div>
-    </div>
-
-    <label>Результат</label>
-    <pre class="result" id="result">—</pre>
-  </div>
-
-  <script src="/app.js"></script>
+  <nav class="secondary-nav" aria-labelledby="additional">
+    <span id="additional">Дополнительно</span>
+    <a href="/logs">История проверок</a>
+    <a href="/grammar">Язык выражений</a>
+  </nav>
+</aside>
+<main>
+<header class="page-heading">
+  <h1>Работа с правилом</h1>
+  <a href="/scripts">К списку правил</a>
+</header>
+<div id="message" role="status" aria-live="polite">Загрузка данных…</div>
+<details id="errorDetails" hidden>
+  <summary>Технические подробности запроса</summary>
+  <pre id="errorText"></pre>
+</details>
+<label class="rule-choice">Выбор правила<select id="choice" disabled></select></label>
+<div class="grid editor-grid">
+  <section aria-labelledby="expressionHeading">
+    <h2 id="expressionHeading">Правило</h2>
+    <form id="ruleForm">
+      <label>Название<input id="title" required disabled></label>
+      <label>Выражение<textarea id="code" maxlength="10000" rows="4" spellcheck="false" required disabled aria-describedby="variables"></textarea></label>
+      <p class="hint" id="variables"></p>
+      <p class="pill" id="info" hidden></p>
+      <button id="save" class="primary" type="submit" disabled>Сохранить</button>
+      <details id="settings">
+        <summary>Настройки правила</summary>
+        <label class="inline"><input id="active" type="checkbox" checked disabled> Активное правило</label>
+        <p class="hint">Выключенное правило сохраняется в списке. Его можно выполнить после включения и сохранения.</p>
+      </details>
+    </form>
+  </section>
+  <section aria-labelledby="checkHeading">
+    <h2 id="checkHeading">Проверка</h2>
+    <label>Данные для проверки (JSON)<textarea id="context" rows="5" spellcheck="false" disabled aria-describedby="sampleHint">{}</textarea></label>
+    <button id="sample" disabled>Подставить пример</button>
+    <p class="hint" id="sampleHint" role="status"></p>
+    <button id="run" class="primary" disabled aria-describedby="runHint">Выполнить</button>
+    <p class="hint" id="runHint" role="status"></p>
+    <h3>Результат</h3>
+    <pre id="result" aria-live="polite">—</pre>
+    <details id="executionDetails">
+      <summary>Технические подробности выполнения</summary>
+      <p id="metrics">Выполните правило, чтобы увидеть сведения о проверке.</p>
+      <pre id="executionError" hidden></pre>
+      <p class="hint">Время вычисления не включает HTTP-обмен и работу с БД. В ответе оно округляется до тысячной миллисекунды, в истории — до целой.</p>
+      <button id="ast" disabled>Показать AST до и после оптимизации</button>
+      <div id="astTrees" hidden>
+        <p id="astInfo" role="status"></p>
+        <div class="grid">
+          <div><h3>Исходный AST</h3><pre id="before"></pre></div>
+          <div><h3>Оптимизированный AST</h3><pre id="after"></pre></div>
+        </div>
+      </div>
+    </details>
+  </section>
+</div>
+</main>
 </body>
 </html>

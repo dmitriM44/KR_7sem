@@ -1,298 +1,216 @@
-import express, { Express, Request, Response } from "express";
+import express, { Express, Request, Response, ErrorRequestHandler } from "express";
 import path from "node:path";
-
-import { PingResult, ping } from "../core";
-import { scriptCache } from "../core/cache";
-import { optimize } from "../core/optimizer";
-import { createParserFromDefinition, getCurrentGrammarVersion, parse, setCurrentGrammar } from "../core/grammar";
-import { collectVariables } from "../core/astUtils";
-import { isMissingVariableError } from "../core/errors";
-import { Prisma } from "@prisma/client";
+import { DslScript, Prisma } from "@prisma/client";
+import { ping } from "../core";
+import { compile, CompiledScript, execute, scriptCache } from "../core/cache";
+import { assertValidGrammar, createTableDrivenParser, getCurrentGrammar, getCurrentGrammarVersion, publishGrammar } from "../core/grammar";
+import { CompilationLimitError, isMissingVariableError } from "../core/errors";
 import { prisma } from "../db/prisma";
 
-interface CreateScriptBody {
-  title: string;
-  code: string;
-  isActive?: boolean;
+export const PORT = Number(process.env.PORT ?? 3000);
+
+class ApiError extends Error {
+  constructor(readonly status: number, message: string, readonly fields: Record<string, unknown> = {}) { super(message); }
+}
+function message(error: unknown) { return error instanceof Error ? error.message : String(error); }
+
+let pending = Promise.resolve();
+let recoveryRequired = false;
+
+async function confirmWrite<T>(write: PromiseLike<T>): Promise<T> {
+  try { return await write; }
+  catch (error) {
+    // These server rejections confirm that the statement/transaction rolled back.
+    const rejected = error instanceof Prisma.PrismaClientKnownRequestError &&
+      ["P2000", "P2002", "P2003", "P2004", "P2025", "P2034"].includes(error.code);
+    if (!rejected) {
+      recoveryRequired = true;
+      console.error("Не удалось подтвердить запись. Для восстановления снимков перезапустите сервер.");
+    }
+    throw error;
+  }
 }
 
-interface UpdateScriptBody {
-  title?: string;
-  code?: string;
-  isActive?: boolean;
+function ensureReady() {
+  if (recoveryRequired) throw new ApiError(503, "Требуется перезапуск для сверки состояния с БД");
+}
+function serialized<T>(operation: () => Promise<T>): Promise<T> {
+  const result = pending.then(operation);
+  pending = result.then(() => undefined, () => undefined);
+  return result;
 }
 
-const PORT = Number(process.env.PORT ?? 3000);
+function object(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function prepare(code: string) {
+  try { return compile(code); }
+  catch (e) {
+    throw new ApiError(400, message(e), { code: e instanceof CompilationLimitError ? e.code : "INVALID_DSL" });
+  }
+}
+function fields(body: Record<string, unknown>, creating: boolean) {
+  const { title, code, isActive } = body;
+  if ((creating || title !== undefined) && (typeof title !== "string" || !title.trim()))
+    throw new ApiError(400, "title должен быть непустой строкой");
+  if ((creating || code !== undefined) && typeof code !== "string") throw new ApiError(400, "code должен быть строкой");
+  if (typeof code === "string" && code.length > 10000)
+    throw new ApiError(400, "Максимальная длина code — 10000 символов", { code: "DSL_COMPILATION_LIMIT" });
+  if (isActive !== undefined && typeof isActive !== "boolean") throw new ApiError(400, "isActive должен быть boolean");
+  if (title === undefined && code === undefined && isActive === undefined) throw new ApiError(400, "Укажите title, code или isActive");
+  return { title: title as string | undefined, code: code as string | undefined, isActive: isActive as boolean | undefined };
+}
+function scriptJson(row: DslScript, prepared = scriptCache.get(row.id)?.requiredVariables) {
+  let requiredVariables = prepared;
+  if (!requiredVariables) {
+    try { requiredVariables = compile(row.code).requiredVariables; }
+    catch { requiredVariables = []; } // An inactive rule may use a previous grammar.
+  }
+  const { id, title, code, version, isActive } = row;
+  return { id, title, code, version, isActive, requiredVariables };
+}
+async function findRule(id: number) {
+  const row = await prisma.dslScript.findUnique({ where: { id } });
+  if (!row) throw new ApiError(404, "Правило не найдено");
+  return row;
+}
+async function activeRule(id: number) {
+  const snapshot = scriptCache.get(id);
+  if (snapshot) return snapshot;
+  const row = await findRule(id);
+  if (!row.isActive) throw new ApiError(409, "Правило неактивно");
+  const published = scriptCache.get(id);
+  if (published) return published;
+  throw new ApiError(503, "Активное правило ещё не опубликовано");
+}
+
+type Handler = (req: Request, res: Response) => Promise<void>;
+function route(handler: Handler, queue = false): express.RequestHandler {
+  return (req, res, next) => {
+    const task = async () => { ensureReady(); await handler(req, res); };
+    (queue ? serialized(task) : task()).catch(next);
+  };
+}
 
 export function createApp(): Express {
   const app = express();
   app.use(express.json({ limit: "64kb" }));
-
-  app.get("/health", (_req: Request, res: Response) => {
-    res.json({ status: "ok" });
+  app.use("/api", (req, res, next) => {
+    const hasBody = req.headers["transfer-encoding"] !== undefined || Number(req.headers["content-length"]) > 0;
+    if (["PUT", "POST"].includes(req.method) && (!object(req.body) || (hasBody && !req.is("application/json")))) {
+      res.status(400).json({ ok: false, error: "Ожидается JSON-объект" });
+    } else next();
   });
-
-  app.get("/api/ping", (_req: Request, res: Response) => {
-    res.json(ping() satisfies PingResult);
+  app.param("id", (_req, res, next, value: string) => {
+    if (!/^[1-9]\d*$/.test(value) || Number(value) > 2147483647)
+      res.status(400).json({ ok: false, error: "id должен быть положительным целым числом PostgreSQL Int" });
+    else next();
   });
-
-  app.get("/api/logs", async (_req: Request, res: Response) => {
-    try {
-      const logs = await prisma.executionLog.findMany({
-        orderBy: { id: "desc" },
-        take: 100,
-        include: { script: { select: { id: true, title: true, version: true } } },
-      });
-      res.json({ ok: true, logs });
-    } catch (error) {
-      res.status(500).json({ ok: false, error: errorMessage(error) });
-    }
-  });
-
-  app.get("/api/scripts", async (_req: Request, res: Response) => {
-    try {
-      const scripts = await prisma.dslScript.findMany({ orderBy: { id: "asc" } });
-      res.json({ ok: true, scripts: scripts.map(toScriptJson) });
-    } catch (error) {
-      res.status(500).json({ ok: false, error: errorMessage(error) });
-    }
-  });
-
-  app.post("/api/scripts", async (req: Request, res: Response) => {
-    try {
-      const { title, code, isActive = true } = req.body as CreateScriptBody;
-      if (typeof title !== "string" || typeof code !== "string") {
-        res.status(400).json({ ok: false, error: "Поля title и code обязательны и должны быть строками" });
-        return;
-      }
-      if (code.length > 10_000) {
-        res.status(400).json({ ok: false, error: "Код правила слишком большой (макс. 10000 символов)" });
-        return;
-      }
-      compileCode(code);
-
-      const script = await prisma.dslScript.create({
-        data: { title, code, isActive },
-      });
-      await scriptCache.reloadScript(script.id);
-
-      res.status(201).json({ ok: true, script: toScriptJson(script) });
-    } catch (error) {
-      res.status(400).json({ ok: false, error: errorMessage(error) });
-    }
-  });
-
-  app.put("/api/scripts/:id", async (req: Request, res: Response) => {
-    try {
-      const id = Number(req.params.id);
-      const { title, code, isActive } = req.body as UpdateScriptBody;
-
-      const data: Record<string, unknown> = {};
-      if (title !== undefined) data.title = title;
-      if (isActive !== undefined) data.isActive = isActive;
-      if (code !== undefined) {
-        compileCode(code);
-        data.code = code;
-        data.version = { increment: 1 };
-      }
-
-      const script = await prisma.dslScript.update({ where: { id }, data });
-      await scriptCache.reloadScript(id);
-
-      res.json({ ok: true, script: toScriptJson(script) });
-    } catch (error) {
-      res.status(404).json({ ok: false, error: errorMessage(error) });
-    }
-  });
-
-  app.post("/api/scripts/:id/execute", async (req: Request, res: Response) => {
+  app.get("/health", (_req, res) => res.json({ status: "ok" }));
+  app.get("/api/ping", (_req, res) => res.json(ping()));
+  app.get("/api/logs", route(async (_req, res) => {
+    const logs = await prisma.executionLog.findMany({ orderBy: { id: "desc" }, take: 100,
+      include: { script: { select: { id: true, title: true, version: true } } } });
+    res.json({ ok: true, logs });
+  }));
+  app.get("/api/scripts", route(async (_req, res) => {
+    const rows = await prisma.dslScript.findMany({ orderBy: { id: "asc" } });
+    res.json({ ok: true, scripts: rows.map(row => scriptJson(row)) });
+  }, true));
+  app.post("/api/scripts", route(async (req, res) => {
+    const data = fields(req.body, true);
+    const code = data.code!;
+    const prepared = prepare(code);
+    const row = await confirmWrite(prisma.dslScript.create({ data: { title: data.title!, code, isActive: data.isActive } }));
+    scriptCache.publish(row, prepared);
+    res.status(201).json({ ok: true, script: scriptJson(row, prepared.requiredVariables) });
+  }, true));
+  app.put("/api/scripts/:id", route(async (req, res) => {
+    const patch = fields(req.body, false);
     const id = Number(req.params.id);
-    const rawContext = req.body?.context ?? {};
-    if (typeof rawContext !== "object" || rawContext === null || Array.isArray(rawContext)) {
-      res.status(400).json({ ok: false, error: "context должен быть JSON-объектом" });
-      return;
-    }
-    const context = rawContext as Record<string, any>;
-    const compiled = scriptCache.get(id);
-    const grammarVersion = getCurrentGrammarVersion();
+    const old = await findRule(id);
+    const active = patch.isActive ?? old.isActive;
+    const prepared = active || patch.code !== undefined ? prepare(patch.code ?? old.code) : undefined;
+    const changed = patch.code !== undefined && patch.code !== old.code;
+    const row = await confirmWrite(prisma.dslScript.update({ where: { id }, data: { ...patch, version: changed ? { increment: 1 } : undefined } }));
+    scriptCache.publish(row, prepared);
+    res.json({ ok: true, script: scriptJson(row, prepared?.requiredVariables) });
+  }, true));
+  app.post("/api/scripts/:id/reload", route(async (req, res) => {
+    const row = await findRule(Number(req.params.id));
+    const prepared = row.isActive ? prepare(row.code) : undefined;
+    scriptCache.publish(row, prepared);
+    res.json({ ok: true, id: row.id, version: row.version, isActive: row.isActive, grammarVersion: prepared?.grammarVersion ?? null });
+  }, true));
+
+  app.get("/api/scripts/:id/ast", route(async (req, res) => {
+    const { originalAst, ast, version: scriptVersion, grammarVersion, nodesBefore, nodesAfter } = await activeRule(Number(req.params.id));
+    res.json({ ok: true, originalAst, optimizedAst: ast, scriptVersion, grammarVersion, nodesBefore, nodesAfter });
+  }));
+  app.post("/api/scripts/:id/execute", route(async (req, res) => {
+    const context = req.body.context === undefined ? {} : req.body.context;
+    if (!object(context)) throw new ApiError(400, "context должен быть JSON-объектом");
+    const script = await activeRule(Number(req.params.id));
+    const { nodesBefore, nodesAfter, grammarVersion, version: scriptVersion } = script;
+    const metadata = { scriptVersion, grammarVersion, nodesBefore, nodesAfter };
     const start = process.hrtime.bigint();
-
-    try {
-      const execution = await scriptCache.evaluate(id, context);
-      const executionTimeMs = Number(process.hrtime.bigint() - start) / 1_000_000;
-
-      await prisma.executionLog.create({
-        data: {
-          scriptId: id,
-          scriptVersion: compiled?.version ?? null,
-          grammarVersion,
-          inputData: context,
-          result: execution.result,
-          executionTimeMs: Math.round(executionTimeMs),
-          nodesBefore: execution.nodesBefore,
-          nodesAfter: execution.nodesAfter,
-          status: "ok",
-        },
-      });
-
-      res.json({
-        ok: true,
-        result: execution.result,
-        executionTimeMs: Math.round(executionTimeMs * 1000) / 1000,
-        nodesBefore: execution.nodesBefore,
-        nodesAfter: execution.nodesAfter,
-        grammarVersion,
-      });
-    } catch (error) {
-      const executionTimeMs = Number(process.hrtime.bigint() - start) / 1_000_000;
-      const code = isMissingVariableError(error) ? error.code : "EXECUTION_ERROR";
-      await prisma.executionLog.create({
-        data: {
-          scriptId: id,
-          scriptVersion: compiled?.version ?? null,
-          grammarVersion,
-          inputData: context,
-          result: Prisma.DbNull,
-          executionTimeMs: Math.round(executionTimeMs),
-          nodesBefore: compiled?.nodesBefore ?? null,
-          nodesAfter: compiled?.nodesAfter ?? null,
-          status: "error",
-          errorMessage: errorMessage(error),
-          errorCode: code,
-        },
-      }).catch(() => undefined);
-
-      if (isMissingVariableError(error)) {
-        const providedSet = new Set(error.provided);
-        const suggestions = error.required.filter((v) => v !== error.variable && !providedSet.has(v));
-        res.status(400).json({
-          ok: false,
-          error: error.message,
-          code: error.code,
-          details: {
-            variable: error.variable,
-            required: error.required,
-            provided: error.provided,
-            suggestions,
-          },
-        });
-        return;
-      }
-      res.status(400).json({ ok: false, error: errorMessage(error), code: "EXECUTION_ERROR" });
+    const elapsed = () => Number(process.hrtime.bigint() - start) / 1e6;
+    const log = { ...metadata, scriptId: script.id, inputData: context as Prisma.InputJsonObject };
+    let result;
+    try { result = execute(script, context); }
+    catch (error) {
+      const missing = isMissingVariableError(error);
+      const code = missing ? error.code : "EXECUTION_ERROR";
+      await prisma.executionLog.create({ data: { ...log, executionTimeMs: Math.round(elapsed()), result: Prisma.DbNull,
+        status: "error", errorCode: code, errorMessage: message(error) } });
+      const details = missing ? { variable: error.variable, required: error.required, provided: error.provided,
+        suggestions: error.required.filter(v => v !== error.variable && !Object.hasOwn(context, v)) } : undefined;
+      throw new ApiError(400, message(error), { ...metadata, code, details });
     }
+    const ms = elapsed();
+    result = JSON.parse(JSON.stringify(result));
+    await prisma.executionLog.create({ data: { ...log, executionTimeMs: Math.round(ms), result: result ?? Prisma.JsonNull, status: "ok" } });
+    res.json({ ok: true, ...metadata, result, executionTimeMs: Math.round(ms * 1000) / 1000 });
+  }));
+  app.get("/api/grammar", (_req, res) => {
+    ensureReady();
+    res.json({ ok: true, grammar: { version: getCurrentGrammarVersion(), definition: getCurrentGrammar() } });
   });
-
-  app.post("/api/scripts/:id/reload", async (req: Request, res: Response) => {
+  app.put("/api/grammar", route(async (req, res) => {
+    const previous = getCurrentGrammarVersion();
+    let definition;
+    let parser;
     try {
-      const compiled = await scriptCache.reloadScript(req.params.id);
-      res.json({ ok: true, id: compiled.id, version: compiled.version });
-    } catch (error) {
-      res.status(404).json({ ok: false, error: errorMessage(error) });
+      definition = assertValidGrammar(req.body.definition);
+      parser = createTableDrivenParser(definition);
+    } catch (e) { throw new ApiError(400, message(e), { rolledBackTo: previous }); }
+    const max = await prisma.grammarVersion.aggregate({ _max: { version: true } });
+    const version = Math.max(previous, max._max.version ?? 0) + 1;
+    const next = new Map<number, CompiledScript>();
+    const incompatible = [];
+    for (const row of await prisma.dslScript.findMany({ where: { isActive: true } })) {
+      try { next.set(row.id, { ...compile(row.code, parser, version), id: row.id, version: row.version }); }
+      catch (e) { incompatible.push({ id: row.id, title: row.title, error: message(e) }); }
     }
-  });
+    if (incompatible.length) throw new ApiError(409, "Грамматика несовместима с активными правилами", { incompatible, rolledBackTo: previous });
+    const [, created] = await confirmWrite(prisma.$transaction([
+      prisma.grammarVersion.updateMany({ where: { isActive: true }, data: { isActive: false } }),
+      prisma.grammarVersion.create({ data: { version, definition: req.body.definition, isActive: true } }),
+    ]));
+    publishGrammar(definition, parser, version);
+    scriptCache.replace(next);
+    res.json({ ok: true, grammar: { id: created.id, version } });
+  }, true));
 
-  app.put("/api/grammar", async (req: Request, res: Response) => {
-    const previous = await prisma.grammarVersion.findFirst({
-      where: { isActive: true },
-      orderBy: { version: "desc" },
-    });
-    try {
-      const definition = req.body?.definition;
-      if (!definition) {
-        res.status(400).json({ ok: false, error: "Field 'definition' is required" });
-        return;
-      }
-
-      // Validate definition and build a parser (dry run) before touching state.
-      const newParser = createParserFromDefinition(definition);
-
-      // Compatibility check: all active rules must remain parseable.
-      // Cache of already compiled rules is intentionally NOT modified.
-      const activeScripts = await prisma.dslScript.findMany({ where: { isActive: true } });
-      const incompatible: Array<{ id: number; title: string; error: string }> = [];
-      for (const script of activeScripts) {
-        try {
-          newParser(script.code);
-        } catch (e) {
-          incompatible.push({ id: script.id, title: script.title, error: errorMessage(e) });
-        }
-      }
-
-      if (incompatible.length > 0) {
-        const msg = `Grammar incompatible with ${incompatible.length} active rule(s); rolled back to previous version`;
-        console.error("[grammar] rollback:", msg, JSON.stringify(incompatible));
-        res.status(409).json({
-          ok: false,
-          error: msg,
-          rolledBackTo: previous?.version ?? null,
-          incompatible,
-        });
-        return;
-      }
-
-      const nextVersion = (previous?.version ?? 0) + 1;
-      const created = await prisma.$transaction(async (tx) => {
-        await tx.grammarVersion.updateMany({ where: { isActive: true }, data: { isActive: false } });
-        return tx.grammarVersion.create({
-          data: { definition, version: nextVersion, isActive: true },
-        });
-      });
-
-      setCurrentGrammar(definition, created.version);
-      res.json({ ok: true, grammar: { id: created.id, version: created.version } });
-    } catch (error) {
-      console.error("[grammar] failed to apply:", errorMessage(error));
-      res.status(400).json({
-        ok: false,
-        error: errorMessage(error),
-        rolledBackTo: previous?.version ?? null,
-      });
-    }
-  });
-
+  const errors: ErrorRequestHandler = (error, _req, res, _next) => {
+    if (error instanceof ApiError) res.status(error.status).json({ ok: false, error: error.message, ...error.fields });
+    else if (error.type === "entity.too.large") res.status(413).json({ ok: false, error: "Тело запроса превышает 64 КиБ" });
+    else if (error.type === "entity.parse.failed") res.status(400).json({ ok: false, error: "Некорректный JSON" });
+    else res.status(500).json({ ok: false, error: "Ошибка сервера при обработке запроса" });
+  };
+  app.use(errors);
   const publicDir = path.resolve(__dirname, "../../public");
-
-  app.get("/", (_req: Request, res: Response) => {
-    res.sendFile(path.join(publicDir, "index.html"));
-  });
-  app.get("/scripts", (_req: Request, res: Response) => {
-    res.sendFile(path.join(publicDir, "scripts.html"));
-  });
-  app.get("/editor", (_req: Request, res: Response) => {
-    res.sendFile(path.join(publicDir, "editor.html"));
-  });
-  app.get("/logs", (_req: Request, res: Response) => {
-    res.sendFile(path.join(publicDir, "logs.html"));
-  });
-
+  for (const page of ["scripts", "editor", "grammar", "logs"]) app.get("/" + page, (_req, res) => res.sendFile(path.join(publicDir, page + ".html")));
   app.use(express.static(publicDir));
-
   return app;
 }
-
-function compileCode(code: string): void {
-  optimize(parse(code));
-}
-
-function toScriptJson(script: { id: number; title: string; code: string; version: number; isActive: boolean }): Record<string, unknown> {
-  let requiredVariables: string[] = [];
-  try {
-    requiredVariables = collectVariables(parse(script.code));
-  } catch {
-    requiredVariables = [];
-  }
-  return {
-    id: script.id,
-    title: script.title,
-    code: script.code,
-    version: script.version,
-    isActive: script.isActive,
-    requiredVariables,
-  };
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-export { PORT };

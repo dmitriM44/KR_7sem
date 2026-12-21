@@ -1,3 +1,6 @@
+import { BINARY_OPERATORS } from "./ast";
+import { checkCompilationLimit, MAX_SOURCE_LENGTH, MAX_TOKENS } from "./limits";
+
 export enum TokenType {
   Number = "Number",
   String = "String",
@@ -14,25 +17,10 @@ export interface Token {
   position: number;
 }
 
-const OPERATORS: ReadonlyArray<string> = [
-  "===",
-  "!==",
-  ">=",
-  "<=",
-  "==",
-  "!=",
-  "&&",
-  "||",
-  "+",
-  "-",
-  "*",
-  "/",
-  "%",
-  ">",
-  "<",
-];
-
 export function tokenize(input: string): Token[] {
+  checkCompilationLimit("source length", input.length, MAX_SOURCE_LENGTH);
+  const numberRe = /\d+(\.\d+)?/y;
+  const identifierRe = /[a-zA-Z_][a-zA-Z0-9_]*/y;
   const tokens: Token[] = [];
   let index = 0;
 
@@ -43,6 +31,8 @@ export function tokenize(input: string): Token[] {
       index++;
       continue;
     }
+
+    checkCompilationLimit("token count", tokens.length + 1, MAX_TOKENS);
 
     if (char === "(") {
       tokens.push({ type: TokenType.LeftParen, value: char, position: index });
@@ -63,7 +53,8 @@ export function tokenize(input: string): Token[] {
       continue;
     }
 
-    const numberMatch = /^\d+(\.\d+)?/.exec(input.slice(index));
+    numberRe.lastIndex = index;
+    const numberMatch = numberRe.exec(input);
     if (numberMatch) {
       tokens.push({
         type: TokenType.Number,
@@ -74,7 +65,8 @@ export function tokenize(input: string): Token[] {
       continue;
     }
 
-    const identifierMatch = /^[a-zA-Z_][a-zA-Z0-9_]*/.exec(input.slice(index));
+    identifierRe.lastIndex = index;
+    const identifierMatch = identifierRe.exec(input);
     if (identifierMatch) {
       tokens.push({
         type: TokenType.Identifier,
@@ -85,7 +77,7 @@ export function tokenize(input: string): Token[] {
       continue;
     }
 
-    const operator = OPERATORS.find((op) => input.startsWith(op, index));
+    const operator = BINARY_OPERATORS.find((op) => input.startsWith(op, index));
     if (operator) {
       tokens.push({ type: TokenType.Operator, value: operator, position: index });
       index += operator.length;

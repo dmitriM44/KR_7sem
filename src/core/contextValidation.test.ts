@@ -44,10 +44,14 @@ test("optimize: semantic equivalence on edge contexts (short-circuit, comparison
   }
 });
 
-test("optimize: division by zero is not folded (semantics preserved)", () => {
-  const original = parse("x / 0");
-  const optimized = optimize(original);
-  assert.equal(evaluate(optimized, { x: 5 }), evaluate(original, { x: 5 }));
+test("evaluate: identifiers resolve only to own context properties", () => {
+  for (const name of ["toString", "constructor", "__proto__", "vip"]) {
+    assert.throws(() => evaluate(parse(name), Object.create({ vip: true })), MissingVariableError);
+  }
+  const context = JSON.parse('{"__proto__":3,"constructor":null,"toString":"yes"}');
+  assert.equal(evaluate(parse("__proto__"), context), 3);
+  assert.equal(evaluate(parse("constructor"), context), null);
+  assert.equal(evaluate(parse("toString"), context), "yes");
 });
 
 test("evaluate: enforces step limit on deep AST", () => {

@@ -1,87 +1,57 @@
-﻿import { ASTNode, BinaryOperator, LiteralExpression } from "./ast";
-import { countNodes } from "./astUtils";
-import { eliminateCommonSubexpressions } from "./passes/cse";
-import { logicalSimplify } from "./passes/logicalSimplify";
+import { ASTNode, BinaryExpression } from "./ast";
+import { checkAstLimits, countNodes, rewriteAst } from "./astUtils";
+import { applyBinaryOperator } from "./evaluator";
+import { MAX_SOURCE_LENGTH } from "./limits";
+import { simplifyIdenticalOperands } from "./passes/cse";
+import { simplifyLogicalExpression } from "./passes/logicalSimplify";
 
-const BINARY_EVAL: Record<BinaryOperator, (left: any, right: any) => any> = {
-  "+": (left, right) => left + right,
-  "-": (left, right) => left - right,
-  "*": (left, right) => left * right,
-  "/": (left, right) => left / right,
-  "%": (left, right) => left % right,
-  ">": (left, right) => left > right,
-  "<": (left, right) => left < right,
-  ">=": (left, right) => left >= right,
-  "<=": (left, right) => left <= right,
-  "==": (left, right) => left == right,
-  "!=": (left, right) => left != right,
-  "===": (left, right) => left === right,
-  "!==": (left, right) => left !== right,
-  "&&": (left, right) => left && right,
-  "||": (left, right) => left || right,
-};
-
-function constantFold(node: ASTNode): ASTNode {
-  switch (node.type) {
-    case "Literal":
-    case "Identifier":
-      return node;
-    case "BinaryExpression": {
-      const left = constantFold(node.left);
-      const right = constantFold(node.right);
-
-      const folded = tryFold(node.operator, left, right);
-      if (folded) {
-        return folded;
-      }
-
-      if (left === node.left && right === node.right) {
-        return node;
-      }
-
-      return { type: "BinaryExpression", operator: node.operator, left, right };
-    }
+function constantFold(node: BinaryExpression): ASTNode {
+  const { operator, left, right } = node;
+  if (left.type !== "Literal" || right.type !== "Literal") return node;
+  // Large string results stay at runtime, including for trees built outside the parser.
+  if (operator === "+" && (typeof left.value === "string" || typeof right.value === "string") &&
+      String(left.value).length + String(right.value).length > MAX_SOURCE_LENGTH) {
+    return node;
   }
-}
-
-function tryFold(
-  operator: BinaryOperator,
-  left: ASTNode,
-  right: ASTNode,
-): LiteralExpression | null {
-  if (left.type !== "Literal" || right.type !== "Literal") {
-    return null;
-  }
-
-  if ((operator === "/" || operator === "%") && right.value === 0) {
-    return null;
-  }
-
-  return { type: "Literal", value: BINARY_EVAL[operator](left.value, right.value) };
+  return { type: "Literal", value: applyBinaryOperator(operator, left.value, right.value) };
 }
 
 export interface OptimizationStats {
+  originalAst: ASTNode;
   ast: ASTNode;
   nodesBefore: number;
   nodesAfter: number;
+  /** Number of rewrite sites per pass, including sites in branches later removed. */
+  rewrites: {
+    constantFolding: number;
+    logicalSimplification: number;
+    identicalSubtrees: number;
+  };
 }
 
 /**
- * Optimization pipeline: constant folding -> logical simplification -> CSE,
- * iterated to a fixed point (passes can enable each other).
+ * Rewrite children first so every parent sees their final form. Each rule returns
+ * either a literal or an already normalized child, reaching a fixed point in one walk.
  */
 export function optimizeWithStats(node: ASTNode): OptimizationStats {
-  const nodesBefore = countNodes(node);
-  let current = node;
-  for (let i = 0; i < 10; i++) {
-    const next = eliminateCommonSubexpressions(logicalSimplify(constantFold(current)));
-    if (next === current) {
-      current = next;
-      break;
+  const nodesBefore = checkAstLimits(node);
+  const rewrites = { constantFolding: 0, logicalSimplification: 0, identicalSubtrees: 0 };
+  const ast = rewriteAst(node, (binary) => {
+    const folded = constantFold(binary);
+    if (folded !== binary) {
+      rewrites.constantFolding++;
+      return folded;
     }
-    current = next;
-  }
-  return { ast: current, nodesBefore, nodesAfter: countNodes(current) };
+    const simplified = simplifyLogicalExpression(binary);
+    if (simplified !== binary) {
+      rewrites.logicalSimplification++;
+      return simplified;
+    }
+    const deduplicated = simplifyIdenticalOperands(binary);
+    if (deduplicated !== binary) rewrites.identicalSubtrees++;
+    return deduplicated;
+  });
+  return { originalAst: node, ast, nodesBefore, nodesAfter: countNodes(ast), rewrites };
 }
 
 export function optimize(node: ASTNode): ASTNode {

@@ -30,11 +30,15 @@ export function parse(input: string): ASTNode {
 export function setCurrentGrammar(def: unknown, version = currentGrammarVersion): GrammarDefinition {
   const grammar = assertValidGrammar(def);
   const parser = createTableDrivenParser(grammar);
+  publishGrammar(grammar, parser, version);
+  return grammar;
+}
+
+export function publishGrammar(grammar: GrammarDefinition, parser: ParseFn, version: number): void {
   // Swap atomically at module level after successful creation.
   currentGrammar = grammar;
   currentParse = parser;
   currentGrammarVersion = version;
-  return grammar;
 }
 
 /** Creates a parser from a definition without activating it (for validation/compat checks). */

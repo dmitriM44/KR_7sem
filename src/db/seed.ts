@@ -1,4 +1,4 @@
-﻿import "dotenv/config";
+import "dotenv/config";
 
 import { PrismaClient } from "@prisma/client";
 
@@ -7,6 +7,7 @@ import defaultGrammar from "../core/grammar/default-grammar.json";
 const prisma = new PrismaClient();
 
 async function main(): Promise<void> {
+  if (process.env.DSL_DEMO_SEED !== "1") throw new Error("Для одноразовой БД установите DSL_DEMO_SEED=1");
   await prisma.executionLog.deleteMany();
   await prisma.dslScript.deleteMany();
   await prisma.grammarVersion.deleteMany();
@@ -77,6 +78,10 @@ async function main(): Promise<void> {
       nodesAfter: 5,
       status: "ok",
     },
+  });
+
+  await prisma.dslScript.create({
+    data: { title: "Стоимость с доставкой", code: "price * quantity + (2 + 3)" },
   });
 
   const scripts = await prisma.dslScript.findMany({
