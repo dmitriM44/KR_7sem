@@ -45,6 +45,4 @@ Seed очищает правила, грамматики и журнал. Зап
 - [Контракт HTTP API](docs/api.md)
 - [Испытания](docs/testing.md)
 - [Бенчмарк](docs/benchmarks.md)
-- [Пояснительная записка в PDF](coursework/КР_ИП.pdf), [DOCX](coursework/КР_ИП.docx) и [исходный текст](coursework/report.md)
-
-Для повторной сборки записки из корня проекта выполните `python coursework/generate_report.py --word`. Нужны Python с python-docx и Pillow, PowerShell 7 и Microsoft Word для обновления оглавления и экспорта PDF. Скрипт читает титульный лист и задание из корневого `КР_ИП.docx`, листинги из текущих исходников и скриншоты из `coursework/figures`. Для воспроизведения скриншотов после сборки используйте `python coursework/figures/capture.py` с доступными PostgreSQL 18, Playwright и Edge. Путь к бинарным файлам PostgreSQL можно задать через `PGBIN`.
+- [Пояснительная записка (DOCX)](Пояснительная_записка.docx)

@@ -1,6 +1,5 @@
-// Run through capture.py against its isolated PostgreSQL database.
+// Run through qa-ui.py against its isolated PostgreSQL database.
 const assert = require("node:assert/strict");
-const path = require("node:path");
 const { chromium } = require("playwright");
 
 const [base, mode] = process.argv.slice(2);
@@ -51,10 +50,7 @@ async function verifyRestart(page) {
   console.log("Edge: persisted grammar, rule and execution log verified after server restart");
 }
 
-async function capture(page) {
-  const shot = async name => {
-    if (mode === "capture") await page.screenshot({ path: path.join(__dirname, name + ".png"), fullPage: true });
-  };
+async function verifyUI(page) {
   const initial = await checkStatus(await page.request.get(url("/api/scripts")), 200);
   assert.deepEqual(initial.scripts, []);
   await page.goto(url("/"));
@@ -72,11 +68,7 @@ async function capture(page) {
   assert.equal(await page.locator("#executionDetails").getAttribute("open"), null);
   assert.equal(await page.locator("#astTrees").isVisible(), false);
   await assertWidth(page, 1440);
-  await shot("editor");
   await page.locator("#executionDetails > summary").click();
-  if (mode === "capture") {
-    await page.locator("#executionDetails").screenshot({ path: path.join(__dirname, "editor_details.png") });
-  }
   const astResponse = page.waitForResponse(response => response.url().endsWith("/api/scripts/" + threshold + "/ast"));
   await page.locator("#ast").click();
   const ast = await checkStatus(await astResponse, 200);
@@ -114,7 +106,6 @@ async function capture(page) {
   await page.goto(url("/grammar"));
   await page.waitForFunction(() => document.body.textContent.includes("precedence") || document.querySelector("table")?.rows.length > 1);
   assert.equal(await page.locator("#jsonDetails").getAttribute("open"), null);
-  await shot("grammar");
   await page.locator("#editDefinition").click();
   const definition = page.locator("#definition");
   const grammar = JSON.parse(await definition.inputValue());
@@ -143,7 +134,6 @@ async function capture(page) {
   await latest.locator("summary").click();
   assert.match(await latest.innerText(), /(?:грамматик[аи]|язык)[^\n]*2/i);
   assert.match(await latest.innerText(), /округл/i);
-  await shot("logs");
   for (const route of ["/", "/scripts", "/editor?script=" + threshold, "/grammar", "/logs"]) {
     await page.goto(url(route));
     await assertWidth(page, 390);
@@ -169,7 +159,7 @@ async function capture(page) {
       }
     });
     if (mode === "restart") await verifyRestart(page);
-    else await capture(page);
+    else await verifyUI(page);
     assert.deepEqual(errors, [], "Unexpected browser errors");
   } finally {
     await browser.close();
